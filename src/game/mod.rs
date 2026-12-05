@@ -126,6 +126,8 @@ mod tests_crowd_values;
 #[cfg(test)]
 mod tests_dead_body;
 #[cfg(test)]
+mod tests_fuzz;
+#[cfg(test)]
 mod tests_elites;
 #[cfg(test)]
 mod tests_entity_rest;
