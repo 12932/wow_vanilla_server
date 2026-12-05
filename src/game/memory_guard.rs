@@ -159,8 +159,21 @@ impl Guard {
     }
 }
 
+/// The machine's memory, in bytes: on Windows, its physical memory.
+#[cfg(windows)]
+pub fn machine_bytes() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: a zeroed MEMORYSTATUSEX with its length set is what
+    // GlobalMemoryStatusEx asks for; it only writes into it.
+    let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    let ok = unsafe { GlobalMemoryStatusEx(&mut status) } != 0;
+    (ok && status.ullTotalPhys > 0).then_some(status.ullTotalPhys)
+}
+
 /// The machine's memory, in bytes: `/proc/meminfo`'s total, or the
 /// process's cgroup's limit if that is less.
+#[cfg(not(windows))]
 pub fn machine_bytes() -> Option<u64> {
     let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
     let total = meminfo

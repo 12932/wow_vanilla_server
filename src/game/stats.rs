@@ -250,7 +250,22 @@ fn cpu_secs() -> Option<f64> {
     None
 }
 
+/// The process's resident set: on Windows, its working set.
+#[cfg(windows)]
+pub(crate) fn rss_kb() -> Option<u64> {
+    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    // SAFETY: a zeroed PROCESS_MEMORY_COUNTERS of `size` bytes, written by
+    // GetProcessMemoryInfo; the current process's handle needs no closing.
+    let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+    counters.cb = size;
+    let ok = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) } != 0;
+    ok.then_some(counters.WorkingSetSize as u64 / 1024)
+}
+
 /// The process's resident set, from `/proc/self/status`.
+#[cfg(not(windows))]
 pub(crate) fn rss_kb() -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     status
@@ -268,6 +283,8 @@ mod tests {
     fn the_process_reads() {
         if cfg!(target_os = "linux") {
             assert!(cpu_secs().is_some());
+        }
+        if cfg!(any(target_os = "linux", windows)) {
             assert!(rss_kb().is_some_and(|kb| kb > 0));
         }
     }

@@ -131,7 +131,24 @@ fn snapshot_path(dir: &std::path::Path) -> Option<(std::path::PathBuf, String)> 
     Some((at, format!("wvs-real-world-{:016x}.bin", h.finish())))
 }
 
+/// On Windows, 1 ms timer resolution for the test process. The default tick
+/// is 15.6 ms, so the harness's 2 ms polls take 16 ms each, and a test that
+/// backdates the map's clock by exact steps drifts past its margin (a launch
+/// refused at 2.5 s, before its 2.54 s arc ends, after 80 ms of real polls).
+fn fine_timer() {
+    #[cfg(windows)]
+    {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        // SAFETY: timeBeginPeriod takes a plain integer; the period is held
+        // for the life of the process, which is what a test binary wants.
+        ONCE.call_once(|| unsafe {
+            windows_sys::Win32::Media::timeBeginPeriod(1);
+        });
+    }
+}
+
 pub fn test_config() -> RealmConfig {
+    fine_timer();
     let visibility = crate::config::VisibilityConfig::default();
     RealmConfig {
         visibility_yards: visibility.continents_yards,
