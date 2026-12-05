@@ -31,7 +31,7 @@ struct ColumnNames {
 impl ColumnNames {
     fn of(stmt: &rusqlite::Statement) -> Self {
         let (mut exact, mut folded) = (AHashMap::new(), AHashMap::new());
-        for (i, name) in stmt.column_names().into_iter().enumerate() {
+        for (i, name) in stmt.column_names().enumerate() {
             let lower = name.to_ascii_lowercase();
             if !folded.contains_key(&lower) {
                 folded.insert(lower, i);

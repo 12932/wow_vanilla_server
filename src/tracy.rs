@@ -23,6 +23,12 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+// Declared in Cargo.toml only to pin Tracy's protocol (=0.30.0,
+// docs/PROFILING.md); named here so cargo's `unused_dependencies` lint knows
+// it is wanted.
+#[cfg(feature = "tracy")]
+use tracy_client_sys as _;
+
 /// Whether zones, frames and plots are being made: Tracy started (or, in
 /// a test, the recorder on).
 static ON: AtomicBool = AtomicBool::new(false);

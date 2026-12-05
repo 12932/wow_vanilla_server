@@ -1852,7 +1852,8 @@ mod tests {
     #[test]
     fn the_reference_matches_the_code() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("config.example.toml");
-        let shipped = std::fs::read_to_string(&path).unwrap_or_default();
+        // A Windows checkout with `core.autocrlf` has the file in CRLF.
+        let shipped = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
         assert!(
             shipped == reference(),
             "config.example.toml is out of date: run \
