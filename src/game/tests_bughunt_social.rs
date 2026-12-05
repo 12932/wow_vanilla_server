@@ -811,6 +811,56 @@ async fn a_group_with_no_one_online_for_a_day_is_deleted() {
     assert!(stored(&realm, id).await.is_none(), "and out of the store");
 }
 
+/// Review 7's #2: a group's last one online who leaves it, rather than
+/// logs out, leaves it empty too. Only a logout marked a group empty, so
+/// one whose others had gone and whose last online member then left it
+/// (/leave, or was put out) was never marked, and stayed in memory and the
+/// store until a restart.
+#[tokio::test]
+async fn a_group_left_by_its_last_one_online_is_deleted_a_day_on() {
+    use crate::game::social::groups::{self, KIND_GROUP};
+    const HOUR: i64 = 3600;
+    let realm = harness::realm();
+    let mut a = Client::connect(&realm, "A");
+    let ga = a.enter("Alice", Race::Human, Class::Warrior).await;
+    let mut b = Client::connect(&realm, "B");
+    let gb = b.enter("Bob", Race::Human, Class::Warrior).await;
+    let mut c = Client::connect(&realm, "C");
+    let gc = c.enter("Cara", Race::Human, Class::Warrior).await;
+    group(&mut a, &mut b, "Bob").await;
+    group(&mut a, &mut c, "Cara").await;
+    let id = realm.social.groups.lock().group_of(ga).expect("grouped").id;
+    b.disconnect();
+    harness::offline(&realm, gb).await;
+    c.disconnect();
+    harness::offline(&realm, gc).await;
+
+    a.send(CMSG_GROUP_DISBAND {}).await;
+    let deadline = Instant::now() + harness::WAIT;
+    while realm.social.groups.lock().group_of(ga).is_some() {
+        assert!(Instant::now() < deadline, "Alice never left");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let left_at = mail::now();
+    assert!(
+        realm.social.groups.lock().get(id).is_some(),
+        "Bob and Cara's group stays"
+    );
+
+    groups::expire_empty(&realm, left_at + 23 * HOUR);
+    assert!(realm.social.groups.lock().get(id).is_some(), "kept within the day");
+    groups::expire_empty(&realm, left_at + 25 * HOUR);
+    assert!(
+        realm.social.groups.lock().get(id).is_none(),
+        "deleted a day after its last one online left it"
+    );
+    on_map(&realm, |_| ()).await;
+    assert!(
+        realm.store.record(KIND_GROUP, u64::from(id)).await.is_none(),
+        "and out of the store"
+    );
+}
+
 /// Group commands from a battleground act on the group the player is in
 /// there, its raid, as mangos's handlers take `GetGroup()` (the user's
 /// call 8): a raid's leader hands the raid's lead, not their own group's.
