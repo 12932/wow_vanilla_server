@@ -15,8 +15,8 @@ you slept; say which to change:
   of its own). A kick for flooding is correct, not a finding.
 - **Bodies, items and copper are checked**: a dead body within 22 yards of where it was first seen dead, no item
   or copper made from nothing. A GM's run skips both (`.additem`, `.go`).
-- **`fix/review7` (review 7's fixes 1 to 3) is still unmerged**: you asked for the fixes, not their merge, so it
-  waits for your word. Its finding 1 (a dead body carried on by repeated jumps) is one the fuzz didn't reach.
+- **`fix/review7` (review 7's fixes 1 to 3) is merged** (your word, 2026-12-06). Its finding 1 (a dead body carried on
+  by repeated jumps) is one the fuzz didn't reach; its own regression test covers it.
 
 ## The fight record (2026-10-25): calls for you
 Decision 105 in [DECISIONS.md](DECISIONS.md) (`feat/fight-record`; peon's `--record`). Made without you; say which to

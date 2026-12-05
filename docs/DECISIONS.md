@@ -2124,7 +2124,7 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        run), and skips a GM's logout (instant, `login::INSTANT_LOGOUT_LEVEL`).
      - **Not chased**: the fuzz draws every value up front, from the world as it began, so it rarely reaches a
        state that needs a precise sequence. A dead body carried on by repeated jump packets (review 7's finding 1,
-       fixed on `fix/review7`, not yet merged) needs a straight-down move first and wasn't found in about 100,000
+       fixed on `fix/review7`, since merged) needs a straight-down move first and wasn't found in about 100,000
        packets. A next layer could draw positions from where the sender stands.
      - **Found**: nothing. Layer 1: two runs at `FUZZ_ITERS=200` (over a million decodes each) and 60,000 raw
        packets on a live map. Layer 2: 16,000 packets on each of several seeds, and 12,000 with a GM. No panic, the
