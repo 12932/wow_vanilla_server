@@ -2095,4 +2095,39 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        `a_crowd_sees_one_rise_from_her_corpse_and_passes_the_client`; benches `battle` (its new knobs) and `visibility`
        (`whole`; it runs again: it lacked `harness = false`).
 
+111. **Fuzzing, layers 1 and 2** (2026-12-06; `test/fuzz-decode`, your go: "lets do layer 1 ... then continue on with
+     layer 2. Any decisions please put into the SITREP document"). Made overnight without you; each says why.
+     - **Plain tests on stable Rust, not `cargo-fuzz`**: libFuzzer needs nightly and a separate harness, and can't
+       drive a live realm. Seeded `StdRng` instead, in `tests_fuzz.rs` (layer 1) and `tests_fuzz_session.rs` (layer
+       2), part of the fast suite at small budgets (about 2 s together). `FUZZ_SEED` replays a seed (each run prints
+       its own); `FUZZ_ITERS` multiplies the rounds for a long run (`FUZZ_ITERS=200` is about a minute a test).
+     - **A panic counts even when caught**: a hook counts every panic on any thread, so one that
+       `supervisor::catch` swallows (costing a map its event or update step) still fails the fuzz.
+       `the_count_sees_a_caught_panic` proves the hook sees through the catch.
+     - **Layer 1, bytes**: every opcode's reading (`conn::decode`) with random bodies; 14 real packets mutated (bits,
+       truncation, runs repeated and removed, edge values in counts and floats); the bodies read by hand (the account
+       data's zlib, with 4 MB bombs, and the GM survey); the five raw opcodes on a live map.
+     - **Layer 2, sequences**: Alice and Bob (warriors) and a Brute on a live map, sent real packets with hostile
+       values through `send_wire` (so only what the wire carries reaches the server): about 35 kinds, movement,
+       melee, casts, items, loot, trade, mail, groups, chat, death, logout, pets, speed acks, area triggers, queries.
+       Every 10 packets the map's update is let run 25 ms, then checked: no panic, the map answering in 10 s,
+       finite positions, health within its maximum, no two items in a slot or with one guid, no empty stack, no
+       item or copper made from nothing, a body dead where it fell within 22 yards of where it was first seen
+       (`movement::dead_reach`'s three seconds of a run, and a yard of slack). A GM variant (Bob a game master,
+       GM commands with hostile arguments) skips the checks a GM may change (what is held, where a body lies).
+     - **Shrinking**: a failure is cut down by chunks, each try in a fresh realm, at most 200 tries, and printed with
+       its seed. `a_failure_shrinks_to_what_it_needs` and the two `the_invariants_see_*` tests prove the shrinker
+       and the checks catch what they say.
+     - **What isn't a failure**: a session the server ends rightly. The fuzz realm (`tests_fuzz::fuzz_realm_on`)
+       raises `max_packets_per_sec` (the flood guard rightly disconnected a client sending 625 packets at once:
+       layer 1's only failure), uses the real 20 s logout (the harness's is instant, and a fuzzed logout ended the
+       run), and skips a GM's logout (instant, `login::INSTANT_LOGOUT_LEVEL`).
+     - **Not chased**: the fuzz draws every value up front, from the world as it began, so it rarely reaches a
+       state that needs a precise sequence. A dead body carried on by repeated jump packets (review 7's finding 1,
+       fixed on `fix/review7`, not yet merged) needs a straight-down move first and wasn't found in about 100,000
+       packets. A next layer could draw positions from where the sender stands.
+     - **Found**: nothing. Layer 1: two runs at `FUZZ_ITERS=200` (over a million decodes each) and 60,000 raw
+       packets on a live map. Layer 2: 16,000 packets on each of several seeds, and 12,000 with a GM. No panic, the
+       map answering throughout, every check holding.
+
 ## Left for later, and why

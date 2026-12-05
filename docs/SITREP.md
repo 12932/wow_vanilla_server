@@ -5,6 +5,19 @@ fix the kobold's reach; focus on performance and robustness; write down every de
 review the code. [STATE.md](STATE.md) describes where wvs stands now. [DECISIONS.md](DECISIONS.md) keeps every
 question and decision in full; this page is the index.
 
+## Fuzzing, layers 1 and 2 (2026-12-06): calls for you
+Decision 111 in [DECISIONS.md](DECISIONS.md) (`test/fuzz-decode`, merged). It found no bug. Made without you while
+you slept; say which to change:
+- **Stable Rust, seeded, in the fast suite** (`tests_fuzz.rs`, `tests_fuzz_session.rs`), not `cargo-fuzz` (nightly,
+  and it can't drive a live realm). `FUZZ_SEED=<n>` replays a failure; `FUZZ_ITERS=200` runs a long fuzz.
+- **A caught panic fails the fuzz**, as it costs a map an event or an update step.
+- **The fuzz realm isn't the harness's**: flood limit raised, the real 20 s logout, players not GMs (a GM variant
+  of its own). A kick for flooding is correct, not a finding.
+- **Bodies, items and copper are checked**: a dead body within 22 yards of where it was first seen dead, no item
+  or copper made from nothing. A GM's run skips both (`.additem`, `.go`).
+- **`fix/review7` (review 7's fixes 1 to 3) is still unmerged**: you asked for the fixes, not their merge, so it
+  waits for your word. Its finding 1 (a dead body carried on by repeated jumps) is one the fuzz didn't reach.
+
 ## The fight record (2026-10-25): calls for you
 Decision 105 in [DECISIONS.md](DECISIONS.md) (`feat/fight-record`; peon's `--record`). Made without you; say which to
 change:
