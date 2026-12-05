@@ -244,3 +244,51 @@ async fn one_killed_in_a_jump_comes_down_where_the_jump_lands() {
         "her corpse where she landed: {corpse:?}"
     );
 }
+
+/// Review 7's #1: a body killed standing goes nowhere, whatever its client
+/// says of a jump after. The reach of a fall was the client's own latest
+/// jump and fall time, so a bot that said it jumped, then sent beats still
+/// jumping with its fall time a second on each, walked its body 7 yd a
+/// beat at a run's pace across the map. Only a fall the body was in as it
+/// died carries it, from where it died.
+#[tokio::test]
+async fn a_body_killed_standing_isnt_carried_by_a_jump_said_after() {
+    use wow_world_messages::vanilla::{MovementInfo, MovementInfo_MovementFlags_Jumping};
+    let realm = harness::realm_with(GameData::empty());
+    let mut a = Client::connect(&realm, "A");
+    let g = a.enter("Alice", Race::Human, Class::Warrior).await;
+    let map = realm.registry.online(g).unwrap().map();
+    let at = place_of(&map, g).await;
+    map.query(kill_of(g)).await;
+    rooted(&mut a, g, true).await;
+    let jumping = MovementInfo_MovementFlags::new_jumping(MovementInfo_MovementFlags_Jumping {
+        z_speed: -7.96,
+        cos_angle: 1.0,
+        sin_angle: 0.0,
+        xy_speed: 7.0,
+    });
+    let info = |x: f32, fall_time| MovementInfo {
+        flags: jumping,
+        timestamp: 0,
+        position: Vector3d { x, ..at },
+        orientation: 0.0,
+        fall_time,
+    };
+    a.send(MSG_MOVE_JUMP_Client { info: info(at.x, 0) }).await;
+    crate::game::tests_p3_player2_ammo::handled(&mut a).await;
+    for beat in 1..=5u32 {
+        // A second on, as the server's clock has it, at a run's pace.
+        crate::game::tests_p12c_speed::elapse(&map, g, 1.0).await;
+        a.send(MSG_MOVE_HEARTBEAT_Client {
+            info: info(at.x + 7.0 * beat as f32, 1000 * beat),
+        })
+        .await;
+        crate::game::tests_p3_player2_ammo::handled(&mut a).await;
+    }
+    let now = place_of(&map, g).await;
+    assert!(
+        (now.x - at.x).abs() <= 0.5,
+        "the body walked {} yd from where it died",
+        now.x - at.x
+    );
+}

@@ -232,8 +232,15 @@ pub fn moved_self_as(map: &mut Map, guid: Guid, info: MovementInfo, relay: Relay
     // the body no further than straight down, as it lands; one killed in
     // the air, as far as its fall carries it too.
     let dead = matches!(p.death, crate::game::map::death::Death::Dead { .. });
-    if dead && horizontal(p.position(), info.position) > dead_reach(p, &info) {
-        return;
+    if dead {
+        let (from, reach) = dead_reach(p, &info);
+        if horizontal(from, info.position) > reach {
+            return;
+        }
+        // Down: no fall carries the body any more.
+        if info.flags.get_jumping().is_none() {
+            crate::game::map::move_guard::landed_dead(p);
+        }
     }
     // What it says of its run (a client that hasn't yet heard of its
     // death, a bot) isn't told on: those who see the body would move it
@@ -439,22 +446,24 @@ pub fn steered(f: &MovementInfo_MovementFlags) -> bool {
         || f.get_turn_right()
 }
 
-/// How far a dead body's client may move it on the ground, yards: none but
-/// straight down (half a yard's slack), or, while the fall it was in as it
-/// died goes on, as far as that fall carries it since the body's last move
-/// (its jump's speed over the ground, at most a run's, for the fall's time
-/// between). mangos-classic's `KillPlayer` leaves the body to its client,
-/// "player might be falling", and takes its landing where the client lands
-/// it; refused, the landing left the body in the air where its last jump's
-/// packet had it, for every watcher (decision 107).
-fn dead_reach(p: &crate::game::map::player::Player, info: &MovementInfo) -> f32 {
+/// From where, and how far, a dead body's client may move it on the ground,
+/// yards: none but straight down from where it lies (half a yard's slack),
+/// or, while the fall it was in as it died goes on, as far from where it
+/// died as that fall carries it (its jump's speed over the ground, at most a
+/// run's, for the fall's time since, at most [`MAX_FALL_SECS`]).
+/// mangos-classic's `KillPlayer` leaves the body to its client, "player
+/// might be falling", and takes its landing where the client lands it;
+/// refused, the landing left the body in the air where its last jump's
+/// packet had it, for every watcher (decision 107). The fall is the one
+/// taken at death (`move_guard::died`), never the client's latest: a jump
+/// said after, beat on beat, carried a body anywhere at a run (review 7).
+fn dead_reach(p: &crate::game::map::player::Player, info: &MovementInfo) -> (Vector3d, f32) {
     const STRAIGHT_DOWN: f32 = 0.5;
-    let Some(jump) = p.movement.flags.get_jumping() else {
-        return STRAIGHT_DOWN;
+    let Some(fall) = crate::game::map::move_guard::death_fall(p) else {
+        return (p.position(), STRAIGHT_DOWN);
     };
-    let secs = info.fall_time.saturating_sub(p.movement.fall_time) as f32 / 1000.0;
-    let speed = jump.xy_speed.abs().min(p.speeds.run.max(0.0));
-    STRAIGHT_DOWN + speed * secs.min(MAX_FALL_SECS)
+    let secs = info.fall_time.saturating_sub(fall.fall_time) as f32 / 1000.0;
+    (fall.from, STRAIGHT_DOWN + fall.xy * secs.min(MAX_FALL_SECS))
 }
 
 /// The longest a fall's carry is taken for: a jump comes down in well under
