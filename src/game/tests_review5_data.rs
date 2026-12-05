@@ -367,8 +367,11 @@ fn a_second_server_on_a_store_is_refused_at_its_lock() {
     let t = Temp::new("lock");
     let first = crate::game::store::lock(&t.db()).expect("the first server's lock");
     let e = crate::game::store::lock(&t.db()).unwrap_err();
+    // Windows' locks are mandatory: the locked file can't be read for the
+    // holder's process id, so the refusal names none there.
+    let names_holder = cfg!(windows) || e.contains(&format!("process {}", std::process::id()));
     assert!(
-        e.contains("another server") && e.contains(&format!("process {}", std::process::id())),
+        e.contains("another server") && names_holder,
         "{e}"
     );
     drop(first);

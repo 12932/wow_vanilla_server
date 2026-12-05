@@ -94,10 +94,16 @@ clap = { version = "4.6.10", features = ["derive"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
 
+# On Windows also the machine's memory and the process's working set, for
+# the memory guard and the stats file (`memory_guard::machine_bytes`,
+# `stats::rss_kb`), which read /proc on Linux.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Storage_FileSystem",
+    "Win32_System_SystemInformation",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
 ] }
 
 [[bin]]
@@ -202,3 +208,10 @@ kanal = "0.1.1"
 flume = "0.12.0"
 crossbeam-channel = "0.5.17"
 arc-swap = "1.9.5"
+
+# The tests' clock on Windows: `harness::test_config` asks for 1 ms timer
+# resolution (`timeBeginPeriod`), as Windows' default 15.6 ms tick makes the
+# harness's 2 ms polls 16 ms, and tests that count time on the map's clock
+# drift past their margins.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Media"] }
