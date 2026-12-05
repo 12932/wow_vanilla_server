@@ -33,6 +33,37 @@ pub struct MoveGuard {
     /// (a fear's end, a charm's, a charge's): until a move is taken, the
     /// client's are checked from where the server left it, a GM's too.
     regained: bool,
+    /// The fall the player was in as it died, until its body lands: what
+    /// carries a dead body on, and nothing its client says after.
+    death_fall: Option<DeathFall>,
+}
+
+/// A fall a player died in: where it was, its speed over the ground (its
+/// jump's, at most a run's), and the client's fall time then.
+#[derive(Debug, Clone, Copy)]
+pub struct DeathFall {
+    pub from: Vector3d,
+    pub xy: f32,
+    pub fall_time: u32,
+}
+
+/// `p` has died: the fall it is in, if any, is what may carry its body on.
+pub fn died(p: &mut Player) {
+    p.misc.move_guard.death_fall = p.movement.flags.get_jumping().map(|jump| DeathFall {
+        from: p.position(),
+        xy: jump.xy_speed.abs().min(p.speeds.run.max(0.0)),
+        fall_time: p.movement.fall_time,
+    });
+}
+
+/// The fall `p` died in, while its body hasn't landed.
+pub fn death_fall(p: &Player) -> Option<DeathFall> {
+    p.misc.move_guard.death_fall
+}
+
+/// `p`'s dead body has landed: no fall carries it any more.
+pub fn landed_dead(p: &mut Player) {
+    p.misc.move_guard.death_fall = None;
 }
 
 /// A knockback's flight: where and when it began, and its speeds.

@@ -833,6 +833,17 @@ impl Groups {
         if gr.looter == g {
             gr.looter = gr.leader;
         }
+        // The last of it online gone: empty from now, as at a logout
+        // (`logged_out`), so `expire_empty` counts its day (review 7).
+        if !gr.battleground
+            && gr.empty_since.is_none()
+            && gr
+                .members
+                .iter()
+                .all(|m| realm.registry.online(m.guid).is_none())
+        {
+            gr.empty_since = Some(now());
+        }
         gr.save(realm);
         gr.send_update(realm);
         Left::Removed {

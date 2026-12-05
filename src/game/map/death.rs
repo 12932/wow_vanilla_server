@@ -176,6 +176,7 @@ pub fn kill(map: &mut Map, g: Guid) {
         return;
     }
     p.death = Death::Dead { since: now };
+    crate::game::map::move_guard::died(p);
     // The client counts down to the release it makes itself, out of a copy
     // (mangos's `KillPlayer`: `PLAYER_FIELD_BYTE_RELEASE_TIMER` unless the
     // map is instanceable).
