@@ -92,6 +92,8 @@ fn set(nice: i32) -> Applied {
         };
     }
     #[cfg(not(unix))]
+    let _ = nice;
+    #[cfg(not(unix))]
     Applied {
         threads: 0,
         refused: Some("not on this system".into()),

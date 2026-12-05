@@ -1000,8 +1000,8 @@ async fn arathi_honor_and_reputation_come_at_their_own_thresholds_and_double_on_
         let ab = b.ab.as_mut().unwrap();
         ab.honor_progress = [0, 0];
         ab.reputation_progress = [0, 0];
-        for n in 0..5 {
-            ab.nodes[n].owner = Some(0);
+        for node in &mut ab.nodes {
+            node.owner = Some(0);
         }
         ab.last_resources = Some(Instant::now() - Duration::from_millis(67_400));
     })

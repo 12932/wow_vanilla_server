@@ -739,8 +739,8 @@ impl Player {
         row.zone = self.zone;
         row.logout_time = chrono::Utc::now().timestamp();
         row.state.health = f.get_u32(UNIT_FIELD_HEALTH);
-        for i in 0..5 {
-            row.state.powers[i] = f.get_u32(UNIT_FIELD_POWER1 + i as u16);
+        for (i, power) in row.state.powers.iter_mut().enumerate() {
+            *power = f.get_u32(UNIT_FIELD_POWER1 + i as u16);
         }
         row.state.action_bar_toggles = f.get_byte(PLAYER_FIELD_BYTES, 2);
         row.state.bank_bag_slots = f.get_byte(PLAYER_BYTES_2, 2);

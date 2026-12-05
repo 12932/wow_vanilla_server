@@ -172,9 +172,9 @@ pub fn sweep(realm: &Realm) {
         }
         if t >= s.next_hour {
             s.next_hour = t + HOUR;
-            for i in 0..4 {
-                if (FIRST_STAGE..BOSS_STAGE).contains(&s.stages[i]) {
-                    s.stages[i] += 1;
+            for stage in &mut s.stages {
+                if (FIRST_STAGE..BOSS_STAGE).contains(stage) {
+                    *stage += 1;
                 }
             }
         }
