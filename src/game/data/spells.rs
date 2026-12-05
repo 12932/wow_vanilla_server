@@ -479,19 +479,17 @@ impl SpellData {
         }
     }
 
-    /// A higher rank with no `spell_threat` row of its own takes its first
-    /// rank's, down the chain: `spell_chain`'s, a talent's ranks and the
+    /// A higher rank with no `spell_threat` row of its own takes the nearest
+    /// lower rank's that has one, down the chain: `spell_chain`'s, a talent's ranks and the
     /// skill line's `superseded_by` (mangos-classic's `LoadSpellThreats`,
     /// `SpellRankHelper::FillHigherRanks` over chains it builds from
     /// `SkillLineAbility`). Thunder Clap's ranks 2 to 6 have rank 1's 2.5
     /// times. A row of a higher rank's own stays, as mangos keeps it.
     pub fn inherit_threat(&mut self) {
         let mut next: AHashMap<u32, Vec<u32>> = AHashMap::new();
-        let mut has_prev: ahash::AHashSet<u32> = ahash::AHashSet::new();
         let mut link = |a: u32, b: u32| {
             if a != 0 && b != 0 && a != b {
                 next.entry(a).or_default().push(b);
-                has_prev.insert(b);
             }
         };
         for (id, r) in &self.ranks {
@@ -507,22 +505,27 @@ impl SpellData {
                 link(*id, a.superseded_by);
             }
         }
-        let firsts: Vec<(u32, (i32, f32))> = self
-            .threat
-            .iter()
-            .filter(|(id, _)| !has_prev.contains(id))
-            .map(|(id, t)| (*id, *t))
-            .collect();
-        for (first, entry) in firsts {
+        // Every row spreads up its chain as far as the next rank with a row
+        // of its own, which spreads on in its turn: a rank takes the nearest
+        // lower rank's (review 7: only a first rank's spread, so a middle
+        // rank's reached nothing and the first's ran past it). By spell id,
+        // so where two chains join the outcome doesn't hang on hash order.
+        let own: ahash::AHashSet<u32> = self.threat.keys().copied().collect();
+        let mut rows: Vec<(u32, (i32, f32))> = self.threat.iter().map(|(id, t)| (*id, *t)).collect();
+        rows.sort_unstable_by_key(|(id, _)| *id);
+        for (from, entry) in rows {
             let mut seen = ahash::AHashSet::new();
-            let mut todo = vec![first];
+            let mut todo = vec![from];
             while let Some(at) = todo.pop() {
                 if !seen.insert(at) {
                     continue;
                 }
-                for n in next.get(&at).into_iter().flatten() {
-                    self.threat.entry(*n).or_insert(entry);
-                    todo.push(*n);
+                for &n in next.get(&at).into_iter().flatten() {
+                    if own.contains(&n) {
+                        continue;
+                    }
+                    self.threat.entry(n).or_insert(entry);
+                    todo.push(n);
                 }
             }
         }
@@ -602,5 +605,57 @@ impl SpellData {
 
     pub fn radius(&self, index: u32) -> f32 {
         self.radii.get(&index).copied().unwrap_or(0.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A five-rank chain, 101 to 105, with `spell_threat` rows on `rows`,
+    /// its threat after `inherit_threat`, rank by rank.
+    fn spread(rows: &[(u32, (i32, f32))]) -> [Option<(i32, f32)>; 5] {
+        let mut s = SpellData::default();
+        for (i, id) in (101..=105u32).enumerate() {
+            let prev = if i == 0 { 0 } else { id - 1 };
+            s.ranks.insert(
+                id,
+                SpellRank {
+                    prev,
+                    first: 101,
+                    rank: i as u32 + 1,
+                    req: 0,
+                },
+            );
+        }
+        s.threat.extend(rows.iter().copied());
+        s.inherit_threat();
+        std::array::from_fn(|i| s.threat.get(&(101 + i as u32)).copied())
+    }
+
+    /// Review 7's #3: a rank without a row takes the nearest lower rank's,
+    /// as mangos-classic's `FillHigherRanks` spreads every row up its
+    /// chain. Only a first rank's row was spread: a middle rank's reached
+    /// none above it, and with a first rank's row too, the ranks above the
+    /// middle took the first's.
+    #[test]
+    fn a_rank_takes_the_threat_of_the_nearest_rank_below_with_a_row() {
+        let one = (10, 1.0);
+        let three = (30, 3.0);
+        assert_eq!(
+            spread(&[(101, one)]),
+            [Some(one); 5],
+            "a first rank's row reaches every rank"
+        );
+        assert_eq!(
+            spread(&[(103, three)]),
+            [None, None, Some(three), Some(three), Some(three)],
+            "a middle rank's row reaches the ranks above it"
+        );
+        assert_eq!(
+            spread(&[(101, one), (103, three)]),
+            [Some(one), Some(one), Some(three), Some(three), Some(three)],
+            "the ranks above the middle take the middle's, not the first's"
+        );
     }
 }
