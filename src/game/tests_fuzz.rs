@@ -34,7 +34,7 @@ static FIRST: Mutex<Option<String>> = Mutex::new(None);
 /// as usual (the test's own failure among them); the rest only counted, as
 /// a fuzz run's thousands would drown the output. The first is kept to
 /// report.
-fn count_panics() {
+pub(crate) fn count_panics() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let told = std::panic::take_hook();
@@ -53,12 +53,12 @@ fn count_panics() {
     });
 }
 
-fn panics() -> u64 {
+pub(crate) fn panics() -> u64 {
     PANICS.load(Ordering::Relaxed)
 }
 
 /// The seed: `FUZZ_SEED`, else a fresh one (printed, so a failure replays).
-fn seed() -> u64 {
+pub(crate) fn seed() -> u64 {
     let seed = std::env::var("FUZZ_SEED")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -68,7 +68,7 @@ fn seed() -> u64 {
 }
 
 /// Rounds, times `FUZZ_ITERS`.
-fn rounds(base: usize) -> usize {
+pub(crate) fn rounds(base: usize) -> usize {
     let times = std::env::var("FUZZ_ITERS")
         .ok()
         .and_then(|s| s.parse::<usize>().ok())
@@ -76,7 +76,7 @@ fn rounds(base: usize) -> usize {
     base.saturating_mul(times.max(1))
 }
 
-fn hex(b: &[u8]) -> String {
+pub(crate) fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
@@ -284,9 +284,7 @@ fn seeds() -> Vec<(u32, Vec<u8>)> {
             data: 0x0700_0001,
             target: me,
         }),
-        wire(CMSG_GROUP_INVITE {
-            name: "Bob".into(),
-        }),
+        wire(CMSG_GROUP_INVITE { name: "Bob".into() }),
         wire(CMSG_NAME_QUERY { guid: me }),
     ]
 }
@@ -421,23 +419,39 @@ fn the_bodies_read_by_hand_never_panic() {
 /// guard (`[network] max_packets_per_sec`) disconnects a client sending
 /// as fast as a fuzz does, rightly, and that isn't what is tested here.
 pub(crate) fn fuzz_realm() -> std::sync::Arc<crate::game::Realm> {
+    fuzz_realm_on(crate::game::data::GameData::empty())
+}
+
+/// [`fuzz_realm`], on the world `data`.
+pub(crate) fn fuzz_realm_on(
+    data: crate::game::data::GameData,
+) -> std::sync::Arc<crate::game::Realm> {
     let mut cfg = harness::test_config();
     cfg.everyone_gm = false;
     cfg.max_packets_per_sec = 1_000_000;
+    // The real logout (the harness's is at once): a logout asked is a
+    // logout waited on, and may be cancelled, not a session ended.
+    cfg.logout_delay = Duration::from_secs(20);
     let (store, startup) = crate::game::store::Store::open(":memory:").expect("a store");
-    crate::game::Realm::new(cfg, store, startup, crate::game::data::GameData::empty(), None)
+    crate::game::Realm::new(cfg, store, startup, data, None)
 }
 
 /// Whether `c`'s session and map still answer it, and if not, why: a name
 /// query asked and its answer waited for, then the registry and the map
 /// asked directly.
-async fn answering(realm: &std::sync::Arc<crate::game::Realm>, c: &mut Client, g: Guid) -> Result<(), String> {
+async fn answering(
+    realm: &std::sync::Arc<crate::game::Realm>,
+    c: &mut Client,
+    g: Guid,
+) -> Result<(), String> {
     c.send(CMSG_NAME_QUERY { guid: g }).await;
     let answered = c
         .gets(Duration::from_secs(5), |m| {
             matches!(
                 m,
-                wow_world_messages::vanilla::opcodes::ServerOpcodeMessage::SMSG_NAME_QUERY_RESPONSE(_)
+                wow_world_messages::vanilla::opcodes::ServerOpcodeMessage::SMSG_NAME_QUERY_RESPONSE(
+                    _
+                )
             )
             .then_some(())
         })
@@ -505,6 +519,9 @@ async fn the_opcodes_read_by_hand_never_panic_a_map() {
         panic!("at the end: {why}; seed {seed}");
     }
     no_panic_since(before, seed, || {
-        format!("raw opcodes, the last 25 sent (newest first): {:?}", last(&sent))
+        format!(
+            "raw opcodes, the last 25 sent (newest first): {:?}",
+            last(&sent)
+        )
     });
 }
