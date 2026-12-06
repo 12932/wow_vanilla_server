@@ -2849,7 +2849,14 @@ mod social {
 
     #[tokio::test]
     async fn who_lists_those_online_and_inspect_is_heard() {
-        let (_realm, mut a, mut b) = two_near().await;
+        // Humans start in Elwynn Forest (12), as the real data has them.
+        let mut d = crate::game::data::GameData::empty();
+        for class in [1u8, 8] {
+            let mut start = crate::game::data::start_info(1, class).unwrap();
+            start.zone = 12;
+            d.start.insert((1, class), start);
+        }
+        let (_realm, mut a, mut b) = two_near_on(harness::realm_with(d)).await;
         let ga = a.guid;
         a.send(CMSG_WHO {
             minimum_level: Level::new(1),
@@ -2885,6 +2892,18 @@ mod social {
             )
             .await;
         assert_eq!(&who[..12], b"\x01\0\0\0\x01\0\0\0Bob\0");
+        // Bob's zone, though he never left the one he came in to: not 0
+        // (the client's "Unknown").
+        let gb = b.guid;
+        let map = _realm.maps.get(&_realm, crate::game::map::MapKey::world(0));
+        let his = map
+            .query(move |m| m.players.get(&gb).map(|p| p.zone))
+            .await
+            .flatten()
+            .unwrap();
+        let zone = u32::from_le_bytes(who[25..29].try_into().unwrap());
+        assert_eq!(his, 12);
+        assert_eq!(zone, 12, "his zone, Elwynn Forest");
         a.send(CMSG_INSPECT { guid: b.guid }).await;
         let by = b
             .wait_for("SMSG_INSPECT", |m| match m {

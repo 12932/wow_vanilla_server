@@ -332,6 +332,45 @@ pub fn drawn_in(map: &Map, g: Guid) -> Option<Guid> {
 pub use possess::{not_mover, set_mover};
 pub use totems::{immune, pulses};
 
+/// `master` reached a new level: a demon of theirs is at it at once, as
+/// they are (a demon has no experience of its own, unlike a hunter's pet):
+/// its stats for it, full health and mana, its spells' new ranks (mangos's
+/// `Player::GiveLevel` -> `Pet::SynchronizeLevelWithOwner` for a summoned
+/// pet: `GivePetLevel`, `SetHealth(GetMaxHealth())`, mana likewise).
+pub fn master_leveled(map: &mut Map, master: Guid) {
+    let Some(level) = map.players.get(&master).map(|p| p.level()) else {
+        return;
+    };
+    let Some(pet) = map.players.get(&master).and_then(|p| p.owned.pet) else {
+        return;
+    };
+    if state(map, pet).is_none_or(|s| s.kind != Kind::Demon) {
+        return;
+    }
+    let data = map.realm.data.clone();
+    let Some(c) = map.creature_mut(pet) else {
+        return;
+    };
+    if !c.alive() {
+        return;
+    }
+    summon::apply_level(&data, c, level);
+    let (health, mana) = (
+        c.fields.get_u32(UNIT_FIELD_MAXHEALTH),
+        c.fields.get_u32(UNIT_FIELD_MAXPOWER1),
+    );
+    c.fields.set_u32(UNIT_FIELD_HEALTH, health);
+    c.fields.set_u32(UNIT_FIELD_POWER1, mana);
+    let entry = c.entry;
+    let known = c.pet.as_deref().map(|s| s.spells.clone()).unwrap_or_default();
+    for spell in summon::spellbook(&data, entry, level, false, 0) {
+        if !known.contains(&spell) && known.iter().any(|k| data.spells.same_kind(*k, spell)) {
+            control::learn(map, pet, spell);
+        }
+    }
+    sync_record(map, master);
+}
+
 /// The pet of `owner` (or the unit they charm), if one is out.
 pub fn pet_of(map: &Map, owner: Guid) -> Option<Guid> {
     if let Some(p) = map.players.get(&owner) {

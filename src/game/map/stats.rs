@@ -270,6 +270,7 @@ pub fn give_xp(map: &mut Map, g: Guid, amount: u32, victim: Option<Guid>) {
     if levels > 0 {
         let level = p.level();
         map.realm.registry.set_level(g, level);
+        crate::game::map::pets::master_leveled(map, g);
     }
 }
 

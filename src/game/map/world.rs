@@ -505,6 +505,10 @@ pub fn update_zone(map: &mut Map, guid: Guid) {
     let new_zone = zone != 0 && zone != p.zone;
     if new_zone {
         p.zone = zone;
+    }
+    // The registry's too, whenever it differs: it began at 0, and a zone
+    // the player never left was never stored (`/who` said "Unknown").
+    if zone != 0 && p.online.zone() != zone {
         p.online
             .zone
             .store(zone, std::sync::atomic::Ordering::Relaxed);
