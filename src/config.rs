@@ -355,14 +355,14 @@ settings! {
     /// the client more), and what working it out may take.
     pub struct VisibilityConfig in "visibility" {
         /// On the continents.
-        continents_yards: f32 = 100.0, Clamp(20.0, 500.0), Live, "Visibility.Distance.Continents";
+        continents_yards: f32 = 100.0, Clamp(1.0, 16384.0), Live, "Visibility.Distance.Continents";
         /// In dungeons and raids.
-        instances_yards: f32 = 170.0, Clamp(20.0, 500.0), Live, "Visibility.Distance.Instances";
+        instances_yards: f32 = 170.0, Clamp(1.0, 16384.0), Live, "Visibility.Distance.Instances";
         /// In battlegrounds: further, so a battle's far side is in view.
-        battleground_yards: f32 = 400.0, Clamp(20.0, 500.0), Live, "Visibility.Distance.BGArenas";
+        battleground_yards: f32 = 400.0, Clamp(1.0, 16384.0), Live, "Visibility.Distance.BGArenas";
         /// On a flight master's gryphon or wyvern: further, as the land
         /// goes by below. Back to the map's own on landing.
-        flight_yards: f32 = 400.0, Clamp(20.0, 500.0), Live, "";
+        flight_yards: f32 = 400.0, Clamp(1.0, 16384.0), Live, "";
         /// How long a map's update may spend on visibility's refreshes, in
         /// milliseconds: past it the rest wait for the next update (20 a
         /// second), oldest first, so a crowd moving in step can't stall a
@@ -381,7 +381,7 @@ settings! {
         /// start, a stop, a jump, a turn or a landing always): fewer
         /// packets for a crowd's far side. 0 sends every heartbeat to
         /// everyone, as 1.12's servers do.
-        distant_move_yards: f32 = 0.0, Clamp(0.0, 500.0), Live, "";
+        distant_move_yards: f32 = 0.0, Clamp(0.0, 16384.0), Live, "";
         /// Of a mover's heartbeats, the share an observer past
         /// `distant_move_yards` gets: one in this many. 1 is every one.
         distant_move_every: u32 = 1, Clamp(1.0, 100.0), Live, "";
@@ -1757,19 +1757,19 @@ mod tests {
     #[test]
     fn a_value_out_of_range_is_clamped_with_a_warning() {
         let l = resolve(
-            "[visibility]\ncontinents_yards = 5000\n[rates]\nxp_kill = -1\n",
+            "[visibility]\ncontinents_yards = 20000\n[rates]\nxp_kill = -1\n",
             "t",
             &env(&[("WVS__WORLD__HONOR_RESET_WEEKDAY", "9")]),
         )
         .unwrap();
-        assert_eq!(l.config.visibility.continents_yards, 500.0);
+        assert_eq!(l.config.visibility.continents_yards, 16384.0);
         assert_eq!(l.config.rates.xp_kill, 0.0);
         assert_eq!(l.config.world.honor_reset_weekday, 7);
         assert_eq!(l.warnings.len(), 3, "{:?}", l.warnings);
         assert!(
             l.warnings
                 .iter()
-                .any(|w| w.contains("[visibility] continents_yards") && w.contains("20 to 500")),
+                .any(|w| w.contains("[visibility] continents_yards") && w.contains("1 to 16384")),
             "{:?}",
             l.warnings
         );
