@@ -1778,6 +1778,13 @@ impl Map {
         p.move_check = Some((p.position(), self.now));
         self.grid.insert(p.guid, p.cell);
         self.clients.renew(p.guid);
+        // The registry's zone (`/who`, the zone's weather and channels) is
+        // theirs from the start: a zone never left was never told it.
+        if p.zone != 0 {
+            p.online
+                .zone
+                .store(p.zone, std::sync::atomic::Ordering::Relaxed);
+        }
         self.players.insert(p.guid, p);
     }
 
