@@ -932,17 +932,95 @@ mod combat {
         assert_eq!(dead, Some(true));
         // It comes back.
         map.call(move |m| {
+            // Its corpse gone too: it comes back under its own GUID.
             if let Some(c) = m.creature_mut(boar)
-                && let crate::game::map::creature::Life::Dead { corpse_until, .. } = c.life
+                && let crate::game::map::creature::Life::Dead { .. } = c.life
             {
                 c.life = crate::game::map::creature::Life::Dead {
-                    corpse_until,
+                    corpse_until: Instant::now(),
                     respawn_at: Instant::now(),
                 };
             }
         });
         a.forgets(boar).await;
         a.sees(boar).await;
+    }
+
+    /// A creature due back while its corpse still lies there: the corpse
+    /// stays, dead, under its GUID, its loot on it, and the new life is
+    /// another creature under a GUID of its own, beside it (not the corpse
+    /// standing up). The corpse goes when it decays, nothing back for it.
+    #[tokio::test]
+    async fn a_respawn_beside_its_corpse_is_a_new_creature_and_the_corpse_stays() {
+        let realm = harness::realm_with(data());
+        let mut a = Client::connect(&realm, "A");
+        let ga = a.enter("Alice", Race::Human, Class::Warrior).await;
+        let wolf = guid::unit(2000, 10);
+        a.sees(wolf).await;
+        let map = realm.maps.get(&realm, MapKey::world(0));
+        map.call(move |m| {
+            crate::game::map::ai::die(m, wolf, ga);
+            let now = m.now;
+            if let Some(c) = m.creature_mut(wolf) {
+                c.life = crate::game::map::creature::Life::Dead {
+                    corpse_until: now + Duration::from_secs(60),
+                    respawn_at: now,
+                };
+            }
+        });
+        let new = a
+            .wait_for("the new wolf's create", |m| {
+                let ServerOpcodeMessage::SMSG_UPDATE_OBJECT(u) = m else {
+                    return None;
+                };
+                u.objects.iter().find_map(|o| match &o.update_type {
+                    Object_UpdateType::CreateObject { guid3, .. }
+                    | Object_UpdateType::CreateObject2 { guid3, .. }
+                        if guid::entry(*guid3) == 2000 && *guid3 != wolf =>
+                    {
+                        Some(*guid3)
+                    }
+                    _ => None,
+                })
+            })
+            .await;
+        assert_ne!(new, wolf, "a GUID of its own");
+        let (corpse, alive, by_spawn) = map
+            .query(move |m| {
+                (
+                    m.creature(wolf).map(|c| (c.alive(), c.spawn_guid)),
+                    m.creature(new).map(|c| (c.alive(), c.spawn_guid)),
+                    m.by_spawn.get(&10).copied(),
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!(corpse, Some((false, None)), "the corpse stays, no one's spawn");
+        assert_eq!(alive, Some((true, Some(10))), "the new life is the spawn's");
+        assert_eq!(by_spawn, Some(new));
+        a.drain();
+        let forgot = a.backlog.iter().any(|m| {
+            matches!(m, ServerOpcodeMessage::SMSG_UPDATE_OBJECT(u)
+                if u.objects.iter().any(|o| matches!(&o.update_type,
+                    Object_UpdateType::OutOfRangeObjects { guids } if guids.contains(&wolf))))
+        });
+        assert!(!forgot, "the corpse isn't forgotten");
+        // It decays: it goes, and nothing comes back for it.
+        map.call(move |m| {
+            let now = m.now;
+            if let Some(c) = m.creature_mut(wolf) {
+                c.life = crate::game::map::creature::Life::Dead {
+                    corpse_until: now,
+                    respawn_at: now,
+                };
+            }
+        });
+        a.forgets(wolf).await;
+        let after = map
+            .query(move |m| (m.creature(wolf).is_none(), m.by_spawn.get(&10).copied()))
+            .await
+            .unwrap();
+        assert_eq!(after, (true, Some(new)));
     }
 
     /// A creature come back from death just appears, as mangos sends it:

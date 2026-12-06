@@ -12,8 +12,11 @@
 //! pocket of three than to one of thirty. The factor a respawn is divided
 //! by is 1 at or under `quiet_rate`, and rises by `gain` for each kill a
 //! minute per spawn over it, to `max_factor`; the respawn is never under
-//! `floor_secs`, and never longer than its own. It is fixed at the death: a
-//! creature already waiting keeps its time.
+//! `floor_secs`, and never longer than its own. A kill that heats a pocket
+//! brings its waiting dead forward too: each comes back by what the new
+//! factor makes of its respawn from its death (the pocket's list of its
+//! dead, no scan). A creature due back while its corpse lies there comes
+//! back beside it, a new creature (`ai::update_dead`).
 //!
 //! A hastened creature's corpse holds its respawn back while it has loot
 //! or a skin on it, for `loot_wait_secs` at most: a two-second respawn
@@ -54,6 +57,18 @@ pub struct Hyperspawn {
     /// Creatures whose respawn hyperspawn brought forward, until they
     /// respawn: their corpses hold it back while they have loot on them.
     hastened: AHashSet<Guid>,
+    /// Each pocket's dead waiting on their respawn: when each died, and
+    /// its respawn unhastened. A kill that heats the pocket brings theirs
+    /// forward too ([`creature_died`]).
+    waiting: AHashMap<PocketKey, Vec<Waiting>>,
+}
+
+/// A dead creature waiting on its respawn, in its pocket.
+#[derive(Debug, Clone, Copy)]
+struct Waiting {
+    g: Guid,
+    died: Instant,
+    base: Duration,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -277,18 +292,70 @@ pub fn creature_died(
     let pocket = map.hyperspawn.creatures.entry(key).or_default();
     pocket.add(now, window);
     let f = factor(pocket.per_minute(now, window) / f64::from(spawns), h);
+    let wait = Duration::from_secs(h.loot_wait_secs);
+    hasten_waiting(map, key, f, h, wait);
+    map.hyperspawn.waiting.entry(key).or_default().push(Waiting {
+        g,
+        died: now,
+        base,
+    });
     let respawn = hastened(base, f, h);
     if respawn >= base {
         return (base, corpse);
     }
     map.hyperspawn.hastened.insert(g);
-    let wait = Duration::from_secs(h.loot_wait_secs);
     (respawn, corpse.min(respawn.max(wait)))
+}
+
+/// The dead of pocket `key` waiting on their respawn, it now at factor `f`:
+/// each comes back by what `f` makes of its respawn from its death (now at
+/// the soonest), if that is sooner than it has. So a pocket's first kills,
+/// at their full time while it was quiet, come back as it heats, not a
+/// whole respawn on. The gone, the back, and a corpse whose spawn has come
+/// back beside it are dropped.
+fn hasten_waiting(map: &mut Map, key: PocketKey, f: f32, h: &HyperspawnConfig, wait: Duration) {
+    use crate::game::map::creature::Life;
+    let Some(mut list) = map.hyperspawn.waiting.remove(&key) else {
+        return;
+    };
+    let now = map.now;
+    list.retain(|w| {
+        let Some(c) = map.creature_mut(w.g) else {
+            return false;
+        };
+        let Life::Dead {
+            corpse_until,
+            respawn_at,
+        } = c.life
+        else {
+            return false;
+        };
+        if c.spawn_guid.is_none() || respawn_at <= now {
+            return false;
+        }
+        let soon = (w.died + hastened(w.base, f, h)).max(now);
+        if soon < respawn_at {
+            c.life = Life::Dead {
+                corpse_until: corpse_until.min(soon.max(w.died + wait)),
+                respawn_at: soon,
+            };
+            map.hyperspawn.hastened.insert(w.g);
+        }
+        true
+    });
+    if !list.is_empty() {
+        map.hyperspawn.waiting.insert(key, list);
+    }
 }
 
 /// Whether a creature whose respawn is due comes back now: one hyperspawn
 /// hastened waits while its corpse lies with loot or a skin on it, or
 /// someone looking in it.
+/// `g` has respawned beside its corpse: its corpse holds nothing back.
+pub fn respawned(map: &mut Map, g: Guid) {
+    map.hyperspawn.hastened.remove(&g);
+}
+
 pub fn respawn_due(map: &mut Map, g: Guid, corpse_until: Instant) -> bool {
     if !map.hyperspawn.hastened.contains(&g) {
         return true;
@@ -473,7 +540,7 @@ mod tests {
         let cfg = HyperspawnConfig::default();
         assert_eq!(factor(0.0, &cfg), 1.0);
         assert_eq!(factor(f64::from(cfg.quiet_rate), &cfg), 1.0);
-        assert!((factor(1.25, &cfg) - 43.0).abs() < 1e-3);
+        assert!((factor(1.25, &cfg) - 109.0).abs() < 1e-3);
         assert_eq!(factor(100.0, &cfg), cfg.max_factor);
         let five = Duration::from_secs(300);
         assert_eq!(hastened(five, 1.0, &cfg), five);

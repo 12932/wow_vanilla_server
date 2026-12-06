@@ -300,10 +300,14 @@ async fn an_entry_change_is_a_new_template_on_the_same_creature_till_it_respawns
         crate::game::map::scripts::execute(m, &step(22, [113, 0, 0, 0]), brute, Guid::zero());
         crate::game::map::ai::die(m, brute, ga);
         let now = m.now;
-        if let crate::game::map::creature::Life::Dead { respawn_at, .. } =
-            &mut m.creature_mut(brute).unwrap().life
+        // Its corpse gone too: it comes back under its own GUID.
+        if let crate::game::map::creature::Life::Dead {
+            respawn_at,
+            corpse_until,
+        } = &mut m.creature_mut(brute).unwrap().life
         {
             *respawn_at = now;
+            *corpse_until = now;
         }
     })
     .await;
