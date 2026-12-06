@@ -3667,3 +3667,66 @@ async fn a_follower_turns_on_its_player_at_its_goal() {
     .await;
     assert!(turned, "hostile, and at the player");
 }
+
+/// Human paladins in Squire's Pants, rogues in Footpad's Pants: a fresh
+/// character of each, from vmangos's `playercreateinfo_item`, is shown to
+/// another player wearing them (its legs' visible item, slot 6), and the
+/// other player's client, asking after the item, is told its look (its
+/// display, and that it goes on the legs).
+#[tokio::test]
+#[ignore = "extended"]
+async fn fresh_paladins_and_rogues_are_seen_in_their_trousers() {
+    if !have_data() {
+        return;
+    }
+    const LEGS: VisibleItemIndex = VisibleItemIndex::Index6;
+    let realm = real_realm();
+    let mut watcher = Client::connect(&realm, "WATCHER");
+    watcher.enter("Watcher", Race::Human, Class::Warrior).await;
+    for (account, class, pants, display) in [
+        ("PALADIN", Class::Paladin, 44u32, 9937u32),
+        ("ROGUE", Class::Rogue, 48, 9913),
+    ] {
+        let mut c = Client::connect(&realm, account);
+        let name = format!("{}{}", &account[..1], account[1..].to_lowercase());
+        let g = c.enter(&name, Race::Human, class).await;
+        let worn = watcher
+            .wait_for("its create block", |m| {
+                let objects = match m {
+                    ServerOpcodeMessage::SMSG_UPDATE_OBJECT(u) => &u.objects,
+                    ServerOpcodeMessage::SMSG_COMPRESSED_UPDATE_OBJECT(u) => &u.objects,
+                    _ => return None,
+                };
+                objects.iter().find_map(|o| match &o.update_type {
+                    Object_UpdateType::CreateObject {
+                        guid3,
+                        mask2: UpdateMask::Player(p),
+                        ..
+                    }
+                    | Object_UpdateType::CreateObject2 {
+                        guid3,
+                        mask2: UpdateMask::Player(p),
+                        ..
+                    } if *guid3 == g => Some(p.player_visible_item(LEGS).map(|v| v.item)),
+                    _ => None,
+                })
+            })
+            .await;
+        assert_eq!(worn, Some(pants), "{account}: its legs as others see them");
+        watcher
+            .send(CMSG_ITEM_QUERY_SINGLE {
+                item: pants,
+                guid: Guid::zero(),
+            })
+            .await;
+        let told = watcher
+            .wait_for("the item's answer", |m| match m {
+                ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(r) if r.item == pants => {
+                    r.found.as_ref().map(|f| (f.display_id, f.inventory_type))
+                }
+                _ => None,
+            })
+            .await;
+        assert_eq!(told, (display, InventoryType::Legs), "{account}: its look");
+    }
+}

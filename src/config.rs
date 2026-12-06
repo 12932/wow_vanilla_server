@@ -540,7 +540,7 @@ settings! {
         /// spawn (its first, or a respawn; not a summon) looks for no one to
         /// attack, unless attacked: a respawn doesn't catch a player by
         /// surprise (0 for none).
-        spawn_grace_ms: u64 = 6000, Clamp(0.0, 600_000.0), Live, "";
+        spawn_grace_ms: u64 = 5000, Clamp(0.0, 600_000.0), Live, "";
         /// Seconds a creature tries for a victim it can't reach before it
         /// goes home.
         unreachable_timeout_secs: u64 = 24, Clamp(1.0, 600.0), Live, "";

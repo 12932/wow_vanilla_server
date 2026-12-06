@@ -28,6 +28,10 @@ checkout's `data/`, whose databases are Git LFS pointers until pulled). A test t
 `harness::real_data`, `harness::load_real` or `load::real_data()`) is marked `#[ignore = "extended"]`; unmarked, it
 fails in the fast suite and says so. Details in [docs/TESTING.md](docs/TESTING.md).
 
+Don't add `--release` to a test run: the test binary holds every test in the crate, and a release build of it is a
+full, non-incremental rebuild (over 10 minutes, several GB of memory) each time any source file changes. The debug
+build above is incremental. To check one thing, run one test by name (`cargo nextest run --lib <name>`).
+
 ## The design
 
 There is no world tick.
