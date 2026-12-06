@@ -474,7 +474,7 @@ Gurubashi Arena's last man standing: `.arena start [countdown s] [max minutes]` 
 
 ### `[hyperspawn]`
 
-Hyperspawn: in the races' starting areas, the faster creatures die in a pocket (a square of the map, `pocket_yards` across), the faster they come back. Each pocket keeps its kills a minute, decaying over `window_secs`, per spawn it has; a death's respawn is its normal one (`[rates] respawn_time` applied) divided by a factor that is 1 at or under `quiet_rate` and rises by `gain` for each kill a minute per spawn over it, to `max_factor`, never under `floor_secs`. Fixed at the death. Rares, elites, bosses, named creatures (a template with one spawn on its map), quest givers, scripted creatures and summons are left as they are. A GM's `.hyperspawn` shows the pocket they stand in. Decision 77 in [DECISIONS.md](DECISIONS.md) has the design and a worked example.
+Hyperspawn: in the races' starting areas, the faster creatures die in a pocket (a square of the map, `pocket_yards` across), the faster they come back. Each pocket keeps its kills a minute, decaying over `window_secs`, per spawn it has; a death's respawn is its normal one (`[rates] respawn_time` applied) divided by a factor that is 1 at or under `quiet_rate` and rises by `gain` for each kill a minute per spawn over it, to `max_factor`, never under `floor_secs`. A kill that heats a pocket brings its waiting dead's respawns forward too. Rares, elites, bosses, named creatures (a template with one spawn on its map), quest givers, scripted creatures and summons are left as they are. A GM's `.hyperspawn` shows the pocket they stand in. Decision 77 in [DECISIONS.md](DECISIONS.md) has the design and a worked example.
 
 | Key | Meaning | Default | Range | Reload | mangos |
 |---|---|---|---|---|---|
@@ -482,9 +482,9 @@ Hyperspawn: in the races' starting areas, the faster creatures die in a pocket (
 | `areas` | The areas it is on in (`AreaTable.dbc`, as the navmesh gives a point's): 9 Northshire Valley, 34 Echo Ridge Mine and 59 Northshire Vineyards; 132 Coldridge Valley; 188 Shadowglen, 256 Aldrassil and 257 Shadowthread Cave; 363 the Valley of Trials and 365 Burning Blade Coven; 220 Red Cloud Mesa, 221 Camp Narache and 358 Brambleblade Ravine; 154 Deathknell and 155 Night Web's Hollow. | `[9, 34, 59, 132, 188, 256, 257, 363, 365, 220, 221, 358, 154, 155]` |  | live |  |
 | `floor_secs` | The shortest respawn it gives, in seconds (the global 5 s floor is not its). | `2.0` | 0 to 3600, clamped | live |  |
 | `max_factor` | The most a respawn is divided by. | `150.0` | 1 to 100000, clamped | live |  |
-| `window_secs` | Seconds over which a pocket's kills decay (the exponential's time constant: a kill counts e times less after it). | `120` | 1 to 86400, clamped | live |  |
-| `quiet_rate` | Kills a minute per spawn of the pocket at or under which a respawn is its normal one. | `0.2` | 0 to 1000, clamped | live |  |
-| `gain` | What the factor rises by for each kill a minute per spawn over `quiet_rate`. | `40.0` | 0 to 100000, clamped | live |  |
+| `window_secs` | Seconds over which a pocket's kills decay (the exponential's time constant: a kill counts e times less after it). | `45` | 1 to 86400, clamped | live |  |
+| `quiet_rate` | Kills a minute per spawn of the pocket at or under which a respawn is its normal one. | `0.35` | 0 to 1000, clamped | live |  |
+| `gain` | What the factor rises by for each kill a minute per spawn over `quiet_rate`. | `120.0` | 0 to 100000, clamped | live |  |
 | `pocket_yards` | The side of a pocket, in yards (the map's grid cell is 50). | `50.0` | 5 to 533, clamped | live |  |
 | `objects` | Quest objects (the chests and plants a quest has gathered, and those a quest has used) come back faster too, by the rate they are used at in their pocket, on the same curve. | `true` |  | live |  |
 | `loot_wait_secs` | The longest, in seconds, a hastened creature's corpse with loot left on it (or a skin) holds its respawn back: one looted clean comes back at its time, one no one loots after this. | `30` | 0 to 3600, clamped | live |  |

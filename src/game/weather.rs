@@ -145,16 +145,24 @@ pub fn sound(kind: u8, grade: f32) -> u32 {
 }
 
 fn packet(w: Weather) -> SMSG_WEATHER {
+    packet_as(w, WeatherChangeType::Smooth)
+}
+
+/// [`packet`], changing as `change` says: smooth for the season's turns,
+/// at once for a GM's.
+fn packet_as(w: Weather, change: WeatherChangeType) -> SMSG_WEATHER {
     SMSG_WEATHER {
         weather_type: WeatherType::try_from(u32::from(w.kind)).unwrap_or(WeatherType::Fine),
         grade: w.grade,
         sound_id: sound(w.kind, w.grade),
-        change: WeatherChangeType::Smooth,
+        change,
     }
 }
 
 /// Set a zone's weather (a GM's `.weather`): `kind` 0 fine, 1 rain, 2 snow,
-/// 3 storm; held a change period, or for good. Those in the zone see it.
+/// 3 storm; held a change period, or for good. Those in the zone see it at
+/// once (a smooth change, the client faded rain out slowly, as if the
+/// command had done nothing).
 pub fn set(realm: &Realm, zone: u32, kind: u8, grade: f32, permanent: bool) {
     let now = crate::game::social::mail::now();
     let every = realm.config().weather_change.as_secs() as i64;
@@ -167,7 +175,7 @@ pub fn set(realm: &Realm, zone: u32, kind: u8, grade: f32, permanent: bool) {
     realm.social.weather.lock().insert(zone, w);
     for o in realm.registry.all_online() {
         if o.zone() == zone {
-            o.outbound.send(&packet(w));
+            o.outbound.send(&packet_as(w, WeatherChangeType::Instant));
         }
     }
 }

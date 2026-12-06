@@ -783,12 +783,13 @@ impl Client {
 
     pub async fn system_message(&mut self, containing: &str) -> String {
         let containing = containing.to_owned();
+        // As the client shows it: a doubled `|` one (`chat::send_system`).
         self.wait_for("a system message", |m| match m {
             ServerOpcodeMessage::SMSG_MESSAGECHAT(c)
                 if matches!(c.chat_type, SMSG_MESSAGECHAT_ChatType::System { .. })
-                    && c.message.contains(&containing) =>
+                    && c.message.replace("||", "|").contains(&containing) =>
             {
-                Some(c.message.clone())
+                Some(c.message.replace("||", "|"))
             }
             _ => None,
         })

@@ -536,6 +536,18 @@ async fn gm_commands_for_weather_mail_battlegrounds_and_instances() {
         })
         .await;
     assert!((grade - 0.8).abs() < 0.01);
+    // Fine again: those in the zone are told so, its grade nothing.
+    a.clear();
+    gm(&mut a, ".weather fine").await;
+    let fine = a
+        .wait_for("fine weather", |m| match m {
+            ServerOpcodeMessage::SMSG_WEATHER(w) if w.weather_type == WeatherType::Fine => {
+                Some(w.grade)
+            }
+            _ => None,
+        })
+        .await;
+    assert_eq!(fine, 0.0);
     gm(&mut a, ".mail Bob hello there").await;
     b.wait_for("SMSG_RECEIVED_MAIL", |m| {
         matches!(m, ServerOpcodeMessage::SMSG_RECEIVED_MAIL(_)).then_some(())

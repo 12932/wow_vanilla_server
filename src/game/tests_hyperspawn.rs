@@ -248,6 +248,43 @@ async fn a_hot_pocket_respawns_at_its_floor() {
     assert_eq!(*times.last().unwrap(), Duration::from_secs(2));
 }
 
+/// A pocket's first kill, at its full time while the pocket was quiet,
+/// comes back as the pocket heats: its respawn brought forward to what the
+/// hotter factor makes of it from its death, not a whole respawn on.
+#[tokio::test]
+async fn a_pockets_first_kills_come_back_as_it_heats() {
+    let (_realm, _a, g, map) = world().await;
+    let (first, left) = map
+        .query(move |m| {
+            place_in(m, NORTHSHIRE);
+            let s = *KOBOLDS.start();
+            let first = kill(m, s, g);
+            let corpse = of_dead(m, s);
+            for s in KOBOLDS.into_iter().skip(1) {
+                m.now += Duration::from_secs(1);
+                kill(m, s, g);
+            }
+            let left = match m.creature(corpse).map(|c| c.life) {
+                Some(Life::Dead { respawn_at, .. }) => respawn_at.saturating_duration_since(m.now),
+                _ => panic!("still dead"),
+            };
+            (first, left)
+        })
+        .await
+        .unwrap();
+    assert_eq!(first, FIVE_MINUTES, "quiet at its death");
+    assert!(left < Duration::from_secs(60), "brought forward: {left:?}");
+}
+
+/// The dead creature of spawn `s`.
+fn of_dead(m: &Map, s: u32) -> Guid {
+    m.creatures
+        .iter()
+        .find(|(_, c)| c.spawn_guid == Some(s) && !c.alive())
+        .map(|(_, c)| c.guid)
+        .expect("the spawn's corpse")
+}
+
 #[tokio::test]
 async fn a_creature_outside_the_areas_is_unchanged() {
     let (_realm, _a, g, map) = world().await;
@@ -300,7 +337,7 @@ async fn decay_brings_the_factor_back_down() {
             let mut factors = Vec::new();
             for _ in 0..6 {
                 factors.push(hyperspawn::reading(m, at).1.factor);
-                m.now += Duration::from_secs(120);
+                m.now += Duration::from_secs(45);
             }
             m.now += Duration::from_secs(1200);
             (factors, kill(m, 1, g))
@@ -308,10 +345,11 @@ async fn decay_brings_the_factor_back_down() {
         .await
         .unwrap();
     assert_eq!(factors[0], 150.0);
-    // 80 kills: after two windows, 80/e² ≈ 10.8 in the score, 5.4 a
-    // minute, 0.68 a spawn: 1 + 0.48 × 40.
-    assert!((factors[2] - 20.1).abs() < 0.2, "{factors:?}");
-    assert!(factors[..4].windows(2).all(|w| w[1] < w[0]), "{factors:?}");
+    // 80 kills: after three windows of 45 s, 80/e³ ≈ 3.98 in the score,
+    // 5.31 a minute, 0.664 a spawn: 1 + (0.664 - 0.35) × 120; after
+    // four, 0.244 a spawn, quiet.
+    assert!((factors[3] - 38.7).abs() < 0.3, "{factors:?}");
+    assert_eq!(factors[4], 1.0, "{factors:?}");
     assert!(factors.windows(2).all(|w| w[1] <= w[0]), "{factors:?}");
     assert_eq!(factors[5], 1.0, "{factors:?}");
     assert_eq!(quiet, FIVE_MINUTES, "quiet again");

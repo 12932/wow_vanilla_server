@@ -1220,7 +1220,17 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
       2 s too. The kills feed back (faster respawns, more kills) until the players' demand is met, and decay when
       they leave: two windows after 80 kills in a pocket of 8, its factor is 20, after four, 1.
     - **Fixed at the death:** a creature already waiting keeps its time. Shortening the waiting ones would mean
-      finding a pocket's dead, a scan; left out.
+      finding a pocket's dead, a scan; left out. *Superseded 2026-12-06:* the ramp was too slow (in a 500-bot
+      Northshire run no pocket was hot for 2.5 minutes: a camp's first kills, all at the full 3 minutes, left it
+      empty). Each pocket now keeps a list of its dead waiting (no scan), and a kill that heats it brings theirs
+      forward to what the new factor makes of their respawn from their deaths. The defaults went to `window_secs`
+      45, `gain` 120 and `quiet_rate` 0.35: the rate seen at 63% after 45 s rather than 120; one kill reads as
+      1.33 a minute at once, so the quiet rate rose with it (one kill in a pocket of 4, or a kill a minute in one
+      of 8, stays quiet); the 2 s floor of a 3-minute respawn (factor 90) from 1.09 kills a minute per spawn.
+    - **A respawn beside its corpse** (2026-12-06): one due while its corpse still lies there no longer takes the
+      corpse's place. The corpse stays, dead, under its GUID with its loot, until it decays; the new life is
+      another creature under a GUID of the map's own. Told the same GUID anew, the 1.12 client stood the corpse
+      up, and showed a level rolled higher as a level up.
     - **The corpse:** wvs respawns a creature in its corpse's place, so a 2 s respawn would take a kill's loot from
       under its looter. A hastened creature's corpse lies as long as it would have (its decay, no longer than its
       normal respawn), at most `loot_wait_secs` (30) past its hastened time, and holds its respawn back while it has

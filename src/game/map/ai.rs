@@ -641,6 +641,14 @@ pub fn update_dead(map: &mut Map) {
         else {
             continue;
         };
+        // Its corpse still lying there: the corpse stays as it is, and
+        // the new life is another creature beside it.
+        if respawn_at <= now && corpse_until > now && !c.despawned && c.spawn_guid.is_some() {
+            crate::game::map::hyperspawn::respawned(map, g);
+            respawn_as(map, g, true);
+            still.push(g);
+            continue;
+        }
         if respawn_at <= now && crate::game::map::hyperspawn::respawn_due(map, g, corpse_until) {
             respawn(map, g);
             continue;
@@ -688,6 +696,17 @@ fn despawn_from_view(map: &mut Map, g: Guid) {
 
 /// Bring a dead creature back at its spawn, as new.
 fn respawn(map: &mut Map, g: Guid) {
+    respawn_as(map, g, false);
+}
+
+/// [`respawn`]; `beside` its corpse, which stays: lying where it fell,
+/// its loot on it, under its own GUID, no one's spawn now, until it
+/// decays (then it goes, nothing coming back for it). The new life is a
+/// creature of its own, under a GUID of the map's own: to a client a
+/// new creature that appears, not the corpse standing up again (the
+/// same GUID told anew, the client stood the corpse up, and a level
+/// rolled higher it showed as a level up).
+fn respawn_as(map: &mut Map, g: Guid, beside: bool) {
     map.record(|| crate::game::map::record::Ev::Respawn { g });
     let Some(old) = map.creature(g) else {
         return;
@@ -710,24 +729,39 @@ fn respawn(map: &mut Map, g: Guid) {
         .and_then(|s| s.reaction.map(|r| (r, s.passive)));
     let data = map.realm.data.clone();
     let spawn = spawn_guid.and_then(|sg| data.creature_spawn_in(map.key.map, sg));
-    if !despawned {
+    if beside {
+        // The corpse is no one's spawn now: it goes when it decays.
+        if let Some(c) = map.creature_mut(g)
+            && let Life::Dead { corpse_until, .. } = c.life
+        {
+            c.spawn_guid = None;
+            c.life = Life::Dead {
+                corpse_until,
+                respawn_at: corpse_until,
+            };
+        }
+    } else if !despawned {
         despawn_from_view(map, g);
         if let Some(s) = summoner {
             crate::game::map::event_ai::summoned_despawned(map, s, g, entry);
         }
     }
     crate::game::map::scripts::stop_for(map, g);
-    // Its new life is another creature under the same GUID: nothing cast
-    // at its old one, or by it, lands on or from the new.
+    // Nothing cast at its old life, or by it, lands on or from the new.
     crate::game::map::spells::unit_gone(map, g);
-    if let Some(c) = map
-        .creature_by_guid
-        .remove(&g)
-        .and_then(|k| map.creatures.try_remove(k))
-    {
-        drop(c);
+    if !beside {
+        if let Some(c) = map
+            .creature_by_guid
+            .remove(&g)
+            .and_then(|k| map.creatures.try_remove(k))
+        {
+            drop(c);
+        }
+        if let Some(n) = Map::own_counter_of(g) {
+            map.own_counters.remove(&(false, n));
+        }
+        crate::game::map::loot::forget_pockets(map, g);
     }
-    crate::game::map::loot::forget_pockets(map, g);
     let Some(spawn) = spawn else {
         return;
     };
@@ -749,7 +783,7 @@ fn respawn(map: &mut Map, g: Guid) {
             // The same spawn back keeps the faction a script left it.
             Member::Creature(s) => {
                 let same = s == spawn.guid;
-                spawn_creature_with(map, s, faction.filter(|_| same));
+                spawn_creature_as(map, s, faction.filter(|_| same), beside && same);
                 // A follower comes back in its place by its leader, as it
                 // now stands (or by its spawn, it dead), not at its own
                 // spawn (Thistle Tea's `Formation.respawn_position`).
@@ -796,6 +830,17 @@ fn spawn_creature_with(
     spawn_guid: u32,
     faction: Option<crate::game::map::event_ai::TempFaction>,
 ) {
+    spawn_creature_as(map, spawn_guid, faction, false);
+}
+
+/// [`spawn_creature_with`]; `own_guid`, under a GUID of the map's own (its
+/// spawn's is its corpse's yet).
+fn spawn_creature_as(
+    map: &mut Map,
+    spawn_guid: u32,
+    faction: Option<crate::game::map::event_ai::TempFaction>,
+    own_guid: bool,
+) {
     let data = map.realm.data.clone();
     let Some(spawn) = data.creature_spawn_in(map.key.map, spawn_guid) else {
         return;
@@ -810,7 +855,13 @@ fn spawn_creature_with(
     }
     map.held_slaves.remove(&spawn.guid);
     let on = crate::game::events::current(&map.realm);
-    if let Some(c) = crate::game::events::spawn_creature(&data, spawn, &on, &mut rand::rng()) {
+    if let Some(mut c) = crate::game::events::spawn_creature(&data, spawn, &on, &mut rand::rng()) {
+        if own_guid {
+            let g = guid::unit(c.entry, map.creature_counter());
+            c.guid = g;
+            c.fields
+                .set_guid(crate::game::fields::OBJECT_FIELD_GUID, g);
+        }
         let g = map.add_creature(c);
         lie_dead_if_spawned_so(map, g, spawn);
         crate::game::events::came_in(map, g);
