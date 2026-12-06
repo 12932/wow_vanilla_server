@@ -155,6 +155,8 @@ that is policy, not 1.12's rule, goes there rather than in a constant.
 ## Pull-request checklist
 
 - [ ] `cargo clippy --all-targets` clean, `cargo nextest run --lib` and `cargo extended` passing.
+- [ ] **Every merge to master bumps the patch version** (`version` in `Cargo.toml`, `cargo set-version --bump patch`),
+  here and in peon alike: one bump per merge, in the merge's branch or a commit just before it.
 - [ ] A harness test for each packet a change handles.
 - [ ] A schema change is a new entry in `MIGRATIONS`, never an edit to an old one.
 - [ ] Phase work updates [docs/ALIGNMENT_PLAN.md](docs/ALIGNMENT_PLAN.md)'s progress.
