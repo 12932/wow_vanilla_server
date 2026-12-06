@@ -567,15 +567,20 @@ async fn the_leash_runs_by_level_and_is_looked_at_on_its_tick() {
 }
 
 /// A hostile creature just come into the world lets a player beside it be
-/// for `[creatures] spawn_grace_ms` (6 s), then attacks; one attacked
-/// meanwhile fights at once.
+/// for `[creatures] spawn_grace_ms` (5 s by default), then attacks; one
+/// attacked meanwhile fights at once.
 #[tokio::test]
-async fn a_creature_just_spawned_lets_those_about_it_be_for_six_seconds() {
+async fn a_creature_just_spawned_lets_those_about_it_be_for_five_seconds() {
+    assert_eq!(
+        crate::game::RealmConfig::default().creatures.spawn_grace_ms,
+        5000
+    );
     let (_realm, _a, ga, map) = setup_with(data(), Class::Warrior).await;
     let r = map
         .query(move |m| {
             let mut cfg = (*m.cfg).clone();
-            cfg.creatures.spawn_grace_ms = 6000;
+            cfg.creatures.spawn_grace_ms =
+                crate::game::RealmConfig::default().creatures.spawn_grace_ms;
             m.cfg = std::sync::Arc::new(cfg);
             put(m, ga, off(0.0, 0.0, 0.0));
             hardy(m, ga);
@@ -620,8 +625,8 @@ async fn a_creature_just_spawned_lets_those_about_it_be_for_six_seconds() {
         .unwrap();
     let first = r.0.expect("it attacked once its grace was over");
     assert!(
-        first >= Duration::from_secs(6) && first <= Duration::from_millis(7_500),
-        "not before six seconds: {first:?}"
+        first >= Duration::from_secs(5) && first <= Duration::from_millis(6_500),
+        "not before five seconds: {first:?}"
     );
     assert!(r.1, "attacked in its grace, it fights");
     assert!(r.2, "a summon has no grace");
