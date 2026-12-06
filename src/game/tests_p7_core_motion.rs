@@ -149,6 +149,7 @@ fn living(
             fields: &fields,
             is_self: false,
             melee_target: melee,
+            spawn_visual: false,
         },
         Visibility::Public,
     );
@@ -266,6 +267,7 @@ fn a_transports_create_carries_its_place_and_its_paths_time() {
             fields: &fields,
             is_self: false,
             melee_target: None,
+            spawn_visual: false,
         },
         Visibility::Public,
     );
@@ -306,6 +308,7 @@ fn a_ships_create_sets_the_packets_transport_byte_and_an_elevators_doesnt() {
                 fields: &fields,
                 is_self: false,
                 melee_target: None,
+                spawn_visual: false,
             },
             Visibility::Public,
         );

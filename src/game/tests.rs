@@ -945,6 +945,38 @@ mod combat {
         a.sees(boar).await;
     }
 
+    /// A creature come back from death just appears, as mangos sends it:
+    /// a plain create, not CREATE_OBJECT2, over which the 1.12 client plays
+    /// a spawn's golden glow (a Kobold Vermin's respawn looked a level up).
+    #[tokio::test]
+    async fn a_respawned_creature_just_appears_without_a_spawns_glow() {
+        let realm = harness::realm_with(data());
+        let mut a = Client::connect(&realm, "A");
+        a.enter("Alice", Race::Human, Class::Warrior).await;
+        let wolf = guid::unit(2000, 10);
+        a.sees(wolf).await;
+        a.clear();
+        let map = realm.maps.get(&realm, MapKey::world(0));
+        map.call(move |m| crate::game::map::ai::respawn_forced(m, wolf, true));
+        let glow = a
+            .wait_for("the wolf's create", |m| {
+                let ServerOpcodeMessage::SMSG_UPDATE_OBJECT(u) = m else {
+                    return None;
+                };
+                u.objects.iter().find_map(|o| match &o.update_type {
+                    Object_UpdateType::CreateObject { guid3, .. } if *guid3 == wolf => {
+                        Some(false)
+                    }
+                    Object_UpdateType::CreateObject2 { guid3, .. } if *guid3 == wolf => {
+                        Some(true)
+                    }
+                    _ => None,
+                })
+            })
+            .await;
+        assert!(!glow, "a plain create");
+    }
+
     /// A creature lost and seen again within one update, its values changed
     /// too (a despawn and respawn, or the edge of sight): the client is told
     /// to forget it first, then of it anew, then its values. In the other
@@ -980,7 +1012,10 @@ mod combat {
                     Object_UpdateType::OutOfRangeObjects { guids } if guids.contains(&wolf) => {
                         Some("forget")
                     }
-                    Object_UpdateType::CreateObject2 { guid3, .. } if *guid3 == wolf => {
+                    Object_UpdateType::CreateObject { guid3, .. }
+                    | Object_UpdateType::CreateObject2 { guid3, .. }
+                        if *guid3 == wolf =>
+                    {
                         Some("create")
                     }
                     Object_UpdateType::Values { guid1, .. } if *guid1 == wolf => Some("values"),

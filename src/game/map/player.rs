@@ -181,6 +181,7 @@ impl Item {
             fields: &self.fields,
             is_self: false,
             melee_target: None,
+            spawn_visual: false,
         }
     }
 }
@@ -662,6 +663,7 @@ impl Player {
             fields: &self.fields,
             is_self,
             melee_target: None,
+            spawn_visual: false,
         }
     }
 

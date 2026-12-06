@@ -145,6 +145,11 @@ pub struct Create<'a> {
     pub is_self: bool,
     /// The target the unit is swinging at, if it is.
     pub melee_target: Option<Guid>,
+    /// A unit new to the world this moment (a summons, a pet): the client
+    /// plays its spawn's visual over it (`CREATE_OBJECT2`, mangos's
+    /// `m_itsNewObject`). A creature come back from death, or one only
+    /// coming into sight, has none: it just appears.
+    pub spawn_visual: bool,
 }
 
 pub fn write_packed_guid(out: &mut Vec<u8>, guid: Guid) {
@@ -366,10 +371,12 @@ fn write_placement(out: &mut Vec<u8>, c: &Create) {
 /// A create block for `c`, with the fields `visibility` may see.
 pub fn create_block(c: &Create, visibility: Visibility) -> Vec<u8> {
     let mut out = Vec::with_capacity(256);
-    // Units and players use CREATE_OBJECT2 (a spawn the client animates);
-    // everything else the plain one.
+    // CREATE_OBJECT2 is a spawn the client animates (the golden glow):
+    // for players, and for a unit new to the world this moment; a unit
+    // respawned or come into sight has the plain one, as mangos sends.
     let kind = match c.type_id {
-        TypeId::Unit | TypeId::Player => UPDATETYPE_CREATE_OBJECT2,
+        TypeId::Player => UPDATETYPE_CREATE_OBJECT2,
+        TypeId::Unit if c.spawn_visual => UPDATETYPE_CREATE_OBJECT2,
         _ => UPDATETYPE_CREATE_OBJECT,
     };
     out.push(kind);
@@ -427,6 +434,7 @@ pub fn movement_block(guid: Guid, placement: Placement) -> Vec<u8> {
         fields: empty_fields(),
         is_self: false,
         melee_target: None,
+        spawn_visual: false,
     };
     write_placement(&mut out, &c);
     out
@@ -1058,6 +1066,7 @@ mod tests {
                 fields: &fields,
                 is_self: false,
                 melee_target: None,
+                spawn_visual: false,
             },
             Visibility::Public,
         );
@@ -1109,6 +1118,7 @@ mod tests {
                 fields: &fields,
                 is_self: false,
                 melee_target: None,
+                spawn_visual: true,
             },
             Visibility::Public,
         );
@@ -1180,6 +1190,7 @@ mod tests {
                 fields: &fields,
                 is_self: false,
                 melee_target: None,
+                spawn_visual: true,
             },
             Visibility::Public,
         );
@@ -1251,6 +1262,7 @@ mod tests {
                     fields: &fields,
                     is_self: false,
                     melee_target: None,
+                    spawn_visual: false,
                 },
                 Visibility::Public,
             ));
@@ -1389,6 +1401,7 @@ mod tests {
                 fields: &fields,
                 is_self: true,
                 melee_target: Some(guid::unit(1, 1)),
+                spawn_visual: true,
             },
             Visibility::Owner,
         );
@@ -1422,6 +1435,7 @@ mod tests {
                 fields,
                 is_self: false,
                 melee_target: None,
+                spawn_visual: false,
             },
             Visibility::Public,
         )
