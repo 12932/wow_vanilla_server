@@ -2268,7 +2268,11 @@ fn weather(map: &mut Map, g: Guid, args: &[&str]) -> Option<String> {
     }
     let permanent = args.contains(&"permanent");
     crate::game::weather::set(&realm, zone, kind, grade, permanent);
-    None
+    let name = ["fine", "rain", "snow", "a storm"][usize::from(kind)];
+    Some(format!(
+        "The weather in zone {zone} is {name} now{}.",
+        if permanent { ", for good" } else { "" }
+    ))
 }
 
 fn instance(map: &mut Map, g: Guid, args: &[&str]) -> Option<String> {

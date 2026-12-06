@@ -20,6 +20,9 @@ pub const TEXT_EMOTE_YARDS: f32 = 25.0;
 /// The longest line a client may send.
 pub const MAX_MESSAGE: usize = 255;
 
+/// A system line to one client. Its `|` are doubled: the 1.12 client takes
+/// a `|` as an escape (`|r` ends a colour, `|c` starts one), so `fine|rain`
+/// showed as `fineain`; `||` shows one.
 pub fn send_system(out: &Outbound, text: &str) {
     for line in text.lines() {
         out.send(&SMSG_MESSAGECHAT {
@@ -27,7 +30,7 @@ pub fn send_system(out: &Outbound, text: &str) {
                 sender2: Guid::zero(),
             },
             language: Language::Universal,
-            message: line.to_owned(),
+            message: line.replace('|', "||"),
             tag: PlayerChatTag::None,
         });
     }
