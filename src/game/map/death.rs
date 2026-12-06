@@ -139,6 +139,7 @@ impl Corpse {
             fields: &self.fields,
             is_self: false,
             melee_target: None,
+            spawn_visual: false,
         }
     }
 }

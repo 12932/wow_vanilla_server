@@ -62,7 +62,10 @@ async fn create_of(c: &mut Client, of: Guid) -> BTreeMap<u16, u32> {
             _ => return None,
         };
         objects.iter().find_map(|o| match &o.update_type {
-            Object_UpdateType::CreateObject2 { guid3, mask2, .. } if *guid3 == of => {
+            Object_UpdateType::CreateObject { guid3, mask2, .. }
+            | Object_UpdateType::CreateObject2 { guid3, mask2, .. }
+                if *guid3 == of =>
+            {
                 Some(fields(mask2))
             }
             _ => None,

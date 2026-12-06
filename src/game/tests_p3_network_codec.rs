@@ -172,6 +172,7 @@ fn removals_lead_and_what_precedes_a_create_goes() {
             fields: &f,
             is_self: false,
             melee_target: None,
+            spawn_visual: false,
         },
         Visibility::Public,
     );

@@ -807,6 +807,14 @@ impl Creature {
             fields: &self.fields,
             is_self: false,
             melee_target: None,
+            // A summons, a pet or a script's creature, in its first moment
+            // in the world: not a spawn come back from death.
+            spawn_visual: (self.owner.is_some()
+                || self.summoned_at.is_some()
+                || self.scripted.as_deref().is_some_and(|s| s.summoner.is_some()))
+                && self
+                    .spawned_at
+                    .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(1)),
         }
     }
 
