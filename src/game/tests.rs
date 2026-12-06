@@ -2104,7 +2104,12 @@ mod spells {
         tough.attributes[0] = crate::game::data::spells::ATTR_PASSIVE;
         let mut spit = spell(105, "Spit", [effect(2, 2, 6), none, none]);
         spit.casting_time_index = 2;
-        for t in [bolt, heal, burn, strike, tough, spit] {
+        // A smite: 2.5 s to cast.
+        s.cast_times.insert(4, 2500);
+        let mut smite = spell(106, "Smite", [effect(2, 9, 6), none, none]);
+        smite.casting_time_index = 4;
+        smite.school = 1;
+        for t in [bolt, heal, burn, strike, tough, spit, smite] {
             s.spells.insert(t.id, t);
         }
         s.talents.insert(
@@ -2158,7 +2163,7 @@ mod spells {
             if let Some(p) = m.players.get_mut(&ga) {
                 p.fields.set_u32(UNIT_FIELD_MAXPOWER1, 100);
                 p.fields.set_u32(UNIT_FIELD_POWER1, 100);
-                p.spells.extend([100, 101, 102, 103]);
+                p.spells.extend([100, 101, 102, 103, 106]);
             }
         })
         .await;
@@ -2219,6 +2224,52 @@ mod spells {
         assert_eq!(health, max - 10);
         assert_eq!(mana, 95);
         // The boar fights back.
+        a.wait_for("SMSG_ATTACKSTART from the boar", |m| match m {
+            ServerOpcodeMessage::SMSG_ATTACKSTART(s) if s.attacker == boar => Some(()),
+            _ => None,
+        })
+        .await;
+    }
+
+    /// A cast begun at a neutral creature is nothing to it until it lands:
+    /// it doesn't turn on the caster, nor take them on its threat list,
+    /// while the caster is casting.
+    #[tokio::test]
+    async fn a_neutral_creature_is_left_alone_until_a_cast_at_it_lands() {
+        let (_realm, mut a, _ga, map) = setup().await;
+        let boar = guid::unit(BOAR.0, BOAR.1);
+        a.send(CMSG_CAST_SPELL {
+            spell: 106,
+            targets: at(boar),
+        })
+        .await;
+        a.wait_for("SMSG_SPELL_START", |m| match m {
+            ServerOpcodeMessage::SMSG_SPELL_START(s) if s.spell == 106 => Some(()),
+            _ => None,
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        let during = map
+            .query(move |m| {
+                let c = m.creature(boar).unwrap();
+                (
+                    c.fields.get_guid(UNIT_FIELD_TARGET),
+                    c.threat.len(),
+                    c.fields.has_flag(
+                        UNIT_FIELD_FLAGS,
+                        crate::game::map::player::UNIT_FLAG_IN_COMBAT,
+                    ),
+                )
+            })
+            .await
+            .unwrap();
+        a.drain();
+        let attacked = a.backlog.iter().any(|m| {
+            matches!(m, ServerOpcodeMessage::SMSG_ATTACKSTART(s) if s.attacker == boar)
+        });
+        assert_eq!(during, (Guid::zero(), 0, false), "mid-cast: left alone");
+        assert!(!attacked, "no attack while casting");
+        // It lands: now it fights back.
         a.wait_for("SMSG_ATTACKSTART from the boar", |m| match m {
             ServerOpcodeMessage::SMSG_ATTACKSTART(s) if s.attacker == boar => Some(()),
             _ => None,
