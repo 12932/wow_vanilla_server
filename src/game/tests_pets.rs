@@ -574,6 +574,44 @@ async fn the_pet_command_gives_a_hunter_a_tamed_beast() {
     mage.system_message("Only a hunter has a pet.").await;
 }
 
+/// A warlock's demon has no experience of its own: as its master levels,
+/// it is at their level at once, whole, its health and mana full.
+#[tokio::test]
+async fn a_warlocks_demon_levels_with_them_at_once_and_whole() {
+    let realm = harness::realm_with(data());
+    let (mut w, gw, map) = enter(&realm, "WL", "Levela", Race::Human, Class::Warlock).await;
+    learn(&map, gw, &[SUMMON_IMP]);
+    cast(&w, SUMMON_IMP, None).await;
+    let imp = pet_bar(&mut w).await;
+    map.query(move |m| {
+        let c = m.creature_mut(imp).unwrap();
+        c.fields.set_u32(UNIT_FIELD_HEALTH, 1);
+        c.fields.set_u32(UNIT_FIELD_POWER1, 0);
+    })
+    .await;
+    w.say(".levelup 2").await;
+    w.wait_for("SMSG_LEVELUP_INFO", |m| {
+        matches!(m, ServerOpcodeMessage::SMSG_LEVELUP_INFO(_)).then_some(())
+    })
+    .await;
+    let out = map
+        .query(move |m| {
+            let c = m.creature(imp).unwrap();
+            (
+                c.fields.get_u32(UNIT_FIELD_LEVEL),
+                c.fields.get_u32(UNIT_FIELD_HEALTH),
+                c.fields.get_u32(UNIT_FIELD_MAXHEALTH),
+                c.fields.get_u32(UNIT_FIELD_POWER1),
+                c.fields.get_u32(UNIT_FIELD_MAXPOWER1),
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(out.0, 3, "at its master's level");
+    assert_eq!((out.1, out.2), (80, 80), "its level's health, full");
+    assert_eq!((out.3, out.4), (110, 110), "its level's mana, full");
+}
+
 #[tokio::test]
 async fn a_warlocks_imp_casts_firebolt() {
     let realm = harness::realm_with(data());
