@@ -36,7 +36,12 @@ fn graveyard(id: u32, map: u32, (x, y, z): (f32, f32, f32), zone: u32, faction: 
 
 /// The graveyard `faction` goes to from `here` at `pos` in `zone`, all open.
 fn pick(d: &GameData, here: u32, zone: u32, faction: u32, pos: Vector3d) -> Option<u32> {
-    graveyard_for(d, here, zone, faction, pos, |_| true).map(|g| g.id)
+    graveyard_for(d, here, None, zone, faction, pos, |_| true).map(|g| g.id)
+}
+
+/// The graveyard `faction` goes to from `area` of `zone` at `pos`.
+fn pick_in(d: &GameData, here: u32, area: u32, zone: u32, faction: u32, pos: Vector3d) -> Option<u32> {
+    graveyard_for(d, here, Some(area), zone, faction, pos, |_| true).map(|g| g.id)
 }
 
 /// Thistle Tea's `graveyard_test.exs`, as mangos's `GetClosestGraveYard`:
@@ -131,6 +136,33 @@ fn the_real_graveyards_link_their_zones_sides_and_facings() {
     assert_eq!(pick(d, 389, 2437, HORDE, inside), Some(850));
     assert_eq!(pick(d, 389, 2437, ALLIANCE, inside), Some(32));
     assert_eq!(pick(d, 999, 0, HORDE, at(0.0, 0.0, 0.0)), None);
+}
+
+/// mangos's `GetClosestGraveYard`: the area's own graveyards first, then
+/// the zone's. The starting areas' are linked to their area, not their
+/// zone: one fallen in Shadowglen rises at Aldrassil, not Dolanaar 620 yd
+/// off (the zone's nearest); in Northshire at Northshire's, in
+/// Deathknell at Deathknell's, in Coldridge Valley at Anvilmar. An area
+/// with none of its own goes by its zone (the Valley of Trials, by
+/// Durotar's), as an area its zone is.
+#[test]
+#[ignore = "extended"]
+fn a_spirit_goes_to_its_areas_own_graveyard_first() {
+    let Some(d) = real() else {
+        return;
+    };
+    let shadowglen = at(10_311.3, 831.463, 1326.41);
+    assert_eq!(pick(d, 1, 141, ALLIANCE, shadowglen), Some(91), "the zone's: Dolanaar");
+    assert_eq!(pick_in(d, 1, 188, 141, ALLIANCE, shadowglen), Some(93), "Aldrassil");
+    let northshire = at(-8949.95, -132.493, 83.5312);
+    assert_eq!(pick_in(d, 0, 9, 12, ALLIANCE, northshire), Some(105));
+    let deathknell = at(1676.35, 1677.45, 121.67);
+    assert_eq!(pick_in(d, 0, 154, 85, HORDE, deathknell), Some(94));
+    let coldridge = at(-6240.32, 331.033, 382.758);
+    assert_eq!(pick_in(d, 0, 132, 1, ALLIANCE, coldridge), Some(100));
+    let valley = at(-618.518, -4251.67, 38.718);
+    assert_eq!(pick_in(d, 1, 363, 14, HORDE, valley), Some(709));
+    assert_eq!(pick_in(d, 1, 14, 14, HORDE, valley), Some(709));
 }
 
 /// The option of `menu` with id `id`.

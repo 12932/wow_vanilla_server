@@ -142,7 +142,7 @@ async fn a_ghost_beyond_the_navmesh_is_released_to_its_terrain_zones_graveyard()
             m.players.get_mut(&g).unwrap().movement.position = at;
             world::update_zone(m, g);
             let (zone, area) = (m.players[&g].zone, m.players[&g].area);
-            let graveyard = death::graveyard_for(&m.realm.data, 0, zone, 469, at, |_| true)
+            let graveyard = death::graveyard_for(&m.realm.data, 0, Some(area), zone, 469, at, |_| true)
                 .map(|gy| (gy.id, gy.x, gy.y, gy.z));
             death::kill(m, g);
             (found, zone, area, graveyard)

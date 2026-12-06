@@ -832,7 +832,7 @@ fn resurrection_sickness(map: &mut Map, g: Guid) {
 /// The graveyard a player at `pos` in `zone` goes to: one for their zone and
 /// faction, the nearest; else the nearest on the map; else where they are.
 pub fn nearest_graveyard(
-    map: &Map,
+    map: &mut Map,
     zone: u32,
     team: Team,
     pos: Vector3d,
@@ -841,8 +841,12 @@ pub fn nearest_graveyard(
         Team::Alliance => 469,
         Team::Horde => 67,
     };
+    // The area `pos` is in, whose own graveyards come first (Shadowglen's
+    // Aldrassil, before Teldrassil's nearest).
+    let area = crate::game::map::world::zone_and_area(map, pos).map(|(_, a)| a);
+    let map = &*map;
     let open = |id| crate::game::map::outdoor_pvp::graveyard_open(map, id, faction);
-    match graveyard_for(&map.realm.data, map.key.map, zone, faction, pos, open) {
+    match graveyard_for(&map.realm.data, map.key.map, area, zone, faction, pos, open) {
         Some(gy) => (
             MapKey::world(gy.map),
             Vector3d {
@@ -859,12 +863,16 @@ pub fn nearest_graveyard(
 /// [`nearest_graveyard`]'s pick for `faction` (469 or 67) at `pos` on map
 /// `here`, of those `open` lets them use, as mangos's
 /// `GetClosestGraveyardHelper` and Thistle Tea's `Graveyard.closest_of`
-/// have it: of the zone's own, the nearest on `here`; else, from a
-/// dungeon, the nearest outside by horizontal distance from its entrance;
-/// else one on any map. With none of the zone's, the nearest on `here`.
+/// have it: of the area's own (mangos's `GetClosestGraveYard` tries the
+/// area first: Shadowglen's Aldrassil, Northshire's, Deathknell's, all
+/// linked to their area, not to the zone), else of the zone's own, the
+/// nearest on `here`; else, from a dungeon, the nearest outside by
+/// horizontal distance from its entrance; else one on any map. With none
+/// of either, the nearest on `here`.
 pub fn graveyard_for(
     data: &crate::game::data::GameData,
     here: u32,
+    area: Option<u32>,
     zone: u32,
     faction: u32,
     pos: Vector3d,
@@ -901,7 +909,10 @@ pub fn graveyard_for(
             .or_else(|| linked.iter().find(|gy| gy.map != here))
             .copied()
     };
-    pick(&|gy| gy.zone == zone).or_else(|| pick(&|gy| gy.map == here))
+    area.filter(|&a| a != 0 && a != zone)
+        .and_then(|a| pick(&|gy| gy.zone == a))
+        .or_else(|| pick(&|gy| gy.zone == zone))
+        .or_else(|| pick(&|gy| gy.map == here))
 }
 
 /// How near its corpse a ghost sees (mangos's `(20 + 25) *
