@@ -917,7 +917,7 @@ dependencies = [
 [[package]]
 name = "landmark"
 version = "0.1.0"
-source = "git+https://github.com/12932/rustigator?rev=71b06a3d9a1e01759cc10fb16b295f631b122c24#71b06a3d9a1e01759cc10fb16b295f631b122c24"
+source = "git+https://github.com/12932/rustigator?rev=f2849e254849af7865a6c22426e731b29399711f#f2849e254849af7865a6c22426e731b29399711f"
 dependencies = [
  "glam 0.34.3",
  "log",
@@ -1571,7 +1571,7 @@ dependencies = [
 [[package]]
 name = "rustigator-mapbuild"
 version = "0.1.0"
-source = "git+https://github.com/12932/rustigator?rev=71b06a3d9a1e01759cc10fb16b295f631b122c24#71b06a3d9a1e01759cc10fb16b295f631b122c24"
+source = "git+https://github.com/12932/rustigator?rev=f2849e254849af7865a6c22426e731b29399711f#f2849e254849af7865a6c22426e731b29399711f"
 dependencies = [
  "ahash",
  "glam 0.34.3",
@@ -1590,7 +1590,7 @@ dependencies = [
 [[package]]
 name = "rustigator-parser"
 version = "0.1.0"
-source = "git+https://github.com/12932/rustigator?rev=71b06a3d9a1e01759cc10fb16b295f631b122c24#71b06a3d9a1e01759cc10fb16b295f631b122c24"
+source = "git+https://github.com/12932/rustigator?rev=f2849e254849af7865a6c22426e731b29399711f#f2849e254849af7865a6c22426e731b29399711f"
 dependencies = [
  "ahash",
  "glam 0.34.3",
@@ -1605,7 +1605,7 @@ dependencies = [
 [[package]]
 name = "rustigator-pathfind"
 version = "0.1.0"
-source = "git+https://github.com/12932/rustigator?rev=71b06a3d9a1e01759cc10fb16b295f631b122c24#71b06a3d9a1e01759cc10fb16b295f631b122c24"
+source = "git+https://github.com/12932/rustigator?rev=f2849e254849af7865a6c22426e731b29399711f#f2849e254849af7865a6c22426e731b29399711f"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -1621,7 +1621,7 @@ dependencies = [
 [[package]]
 name = "rustigator-util"
 version = "0.1.0"
-source = "git+https://github.com/12932/rustigator?rev=71b06a3d9a1e01759cc10fb16b295f631b122c24#71b06a3d9a1e01759cc10fb16b295f631b122c24"
+source = "git+https://github.com/12932/rustigator?rev=f2849e254849af7865a6c22426e731b29399711f#f2849e254849af7865a6c22426e731b29399711f"
 dependencies = [
  "byteorder",
  "glam 0.34.3",
