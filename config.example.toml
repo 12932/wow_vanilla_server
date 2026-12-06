@@ -260,20 +260,20 @@ parallel_moves = false
 [visibility]
 
 # On the continents.
-# Default 100.0. Range 20 to 500, clamped. Changes at a reload. mangos: Visibility.Distance.Continents.
+# Default 100.0. Range 1 to 16384, clamped. Changes at a reload. mangos: Visibility.Distance.Continents.
 continents_yards = 100.0
 
 # In dungeons and raids.
-# Default 170.0. Range 20 to 500, clamped. Changes at a reload. mangos: Visibility.Distance.Instances.
+# Default 170.0. Range 1 to 16384, clamped. Changes at a reload. mangos: Visibility.Distance.Instances.
 instances_yards = 170.0
 
 # In battlegrounds: further, so a battle's far side is in view.
-# Default 400.0. Range 20 to 500, clamped. Changes at a reload. mangos: Visibility.Distance.BGArenas.
+# Default 400.0. Range 1 to 16384, clamped. Changes at a reload. mangos: Visibility.Distance.BGArenas.
 battleground_yards = 400.0
 
 # On a flight master's gryphon or wyvern: further, as the land
 # goes by below. Back to the map's own on landing.
-# Default 400.0. Range 20 to 500, clamped. Changes at a reload.
+# Default 400.0. Range 1 to 16384, clamped. Changes at a reload.
 flight_yards = 400.0
 
 # How long a map's update may spend on visibility's refreshes, in
@@ -298,7 +298,7 @@ refresh_threads = 0
 # start, a stop, a jump, a turn or a landing always): fewer
 # packets for a crowd's far side. 0 sends every heartbeat to
 # everyone, as 1.12's servers do.
-# Default 0.0. Range 0 to 500, clamped. Changes at a reload.
+# Default 0.0. Range 0 to 16384, clamped. Changes at a reload.
 distant_move_yards = 0.0
 
 # Of a mover's heartbeats, the share an observer past
