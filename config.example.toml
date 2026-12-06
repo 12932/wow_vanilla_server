@@ -1183,18 +1183,18 @@ max_factor = 150.0
 
 # Seconds over which a pocket's kills decay (the exponential's
 # time constant: a kill counts e times less after it).
-# Default 45. Range 1 to 86400, clamped. Changes at a reload.
-window_secs = 45
+# Default 82. Range 1 to 86400, clamped. Changes at a reload.
+window_secs = 82
 
 # Kills a minute per spawn of the pocket at or under which a
 # respawn is its normal one.
-# Default 0.35. Range 0 to 1000, clamped. Changes at a reload.
-quiet_rate = 0.35
+# Default 0.3. Range 0 to 1000, clamped. Changes at a reload.
+quiet_rate = 0.3
 
 # What the factor rises by for each kill a minute per spawn over
 # `quiet_rate`.
-# Default 120.0. Range 0 to 100000, clamped. Changes at a reload.
-gain = 120.0
+# Default 80.0. Range 0 to 100000, clamped. Changes at a reload.
+gain = 80.0
 
 # The side of a pocket, in yards (the map's grid cell is 50).
 # Default 50.0. Range 5 to 533, clamped. Changes at a reload.

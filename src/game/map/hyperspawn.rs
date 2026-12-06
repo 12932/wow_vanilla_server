@@ -540,7 +540,7 @@ mod tests {
         let cfg = HyperspawnConfig::default();
         assert_eq!(factor(0.0, &cfg), 1.0);
         assert_eq!(factor(f64::from(cfg.quiet_rate), &cfg), 1.0);
-        assert!((factor(1.25, &cfg) - 109.0).abs() < 1e-3);
+        assert!((factor(1.25, &cfg) - 77.0).abs() < 1e-3);
         assert_eq!(factor(100.0, &cfg), cfg.max_factor);
         let five = Duration::from_secs(300);
         assert_eq!(hastened(five, 1.0, &cfg), five);

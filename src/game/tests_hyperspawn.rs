@@ -337,7 +337,7 @@ async fn decay_brings_the_factor_back_down() {
             let mut factors = Vec::new();
             for _ in 0..6 {
                 factors.push(hyperspawn::reading(m, at).1.factor);
-                m.now += Duration::from_secs(45);
+                m.now += Duration::from_secs(82);
             }
             m.now += Duration::from_secs(1200);
             (factors, kill(m, 1, g))
@@ -345,10 +345,10 @@ async fn decay_brings_the_factor_back_down() {
         .await
         .unwrap();
     assert_eq!(factors[0], 150.0);
-    // 80 kills: after three windows of 45 s, 80/e³ ≈ 3.98 in the score,
-    // 5.31 a minute, 0.664 a spawn: 1 + (0.664 - 0.35) × 120; after
-    // four, 0.244 a spawn, quiet.
-    assert!((factors[3] - 38.7).abs() < 0.3, "{factors:?}");
+    // 80 kills: after three windows of 82 s, 80/e³ ≈ 3.98 in the score,
+    // 2.91 a minute, 0.364 a spawn: 1 + (0.364 - 0.3) × 80; after four,
+    // 0.134 a spawn, quiet.
+    assert!((factors[3] - 6.14).abs() < 0.3, "{factors:?}");
     assert_eq!(factors[4], 1.0, "{factors:?}");
     assert!(factors.windows(2).all(|w| w[1] <= w[0]), "{factors:?}");
     assert_eq!(factors[5], 1.0, "{factors:?}");

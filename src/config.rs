@@ -1041,13 +1041,13 @@ settings! {
         max_factor: f32 = 150.0, Clamp(1.0, 100_000.0), Live, "";
         /// Seconds over which a pocket's kills decay (the exponential's
         /// time constant: a kill counts e times less after it).
-        window_secs: u64 = 45, Clamp(1.0, 86_400.0), Live, "";
+        window_secs: u64 = 82, Clamp(1.0, 86_400.0), Live, "";
         /// Kills a minute per spawn of the pocket at or under which a
         /// respawn is its normal one.
-        quiet_rate: f32 = 0.35, Clamp(0.0, 1000.0), Live, "";
+        quiet_rate: f32 = 0.3, Clamp(0.0, 1000.0), Live, "";
         /// What the factor rises by for each kill a minute per spawn over
         /// `quiet_rate`.
-        gain: f32 = 120.0, Clamp(0.0, 100_000.0), Live, "";
+        gain: f32 = 80.0, Clamp(0.0, 100_000.0), Live, "";
         /// The side of a pocket, in yards (the map's grid cell is 50).
         pocket_yards: f32 = 50.0, Clamp(5.0, 533.0), Live, "";
         /// Quest objects (the chests and plants a quest has gathered, and
