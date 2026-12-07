@@ -144,7 +144,7 @@ pub async fn serve(
     permit: tokio::sync::OwnedSemaphorePermit,
 ) {
     let deadline = crate::config::config().network.handshake_timeout();
-    let handshake = crate::clock::timeout(deadline, handshake(&mut stream, &realm)).await;
+    let handshake = tokio::time::timeout(deadline, handshake(&mut stream, &realm)).await;
     drop(permit);
     let (account, crypto) = match handshake {
         Ok(Ok(v)) => v,

@@ -243,7 +243,7 @@ async fn expect_within<M>(
 where
     M: wow_login_messages::ClientMessage + Send,
 {
-    match crate::clock::timeout(limit, tokio_expect_client_message::<M, _>(stream)).await {
+    match tokio::time::timeout(limit, tokio_expect_client_message::<M, _>(stream)).await {
         Ok(r) => r,
         Err(_) => Err(ExpectedOpcodeError::Io(std::io::Error::new(
             std::io::ErrorKind::TimedOut,
@@ -276,7 +276,7 @@ where
 /// One login connection, from its first message.
 pub(crate) async fn handle(mut stream: TcpStream, users: UserCache) {
     let limit = crate::config::config().network.handshake_timeout();
-    let opcode = match crate::clock::timeout(limit, tokio_read_initial_message(&mut stream)).await {
+    let opcode = match tokio::time::timeout(limit, tokio_read_initial_message(&mut stream)).await {
         Ok(r) => r,
         Err(_) => {
             debug!("auth: no initial message within {limit:?}; closing");

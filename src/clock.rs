@@ -112,9 +112,12 @@ pub async fn timeout<F: std::future::Future>(
     tokio::time::timeout(real(d), f).await
 }
 
-/// Blocks the thread `d` of the world's time.
-pub fn block(d: Duration) {
-    std::thread::sleep(real(d));
+/// `f`, given until the world's `at` to finish.
+pub async fn timeout_at<F: std::future::Future>(
+    at: Instant,
+    f: F,
+) -> Result<F::Output, tokio::time::error::Elapsed> {
+    timeout(at.saturating_duration_since(now()), f).await
 }
 
 #[cfg(test)]

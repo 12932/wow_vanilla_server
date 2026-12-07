@@ -1792,7 +1792,7 @@ pub async fn run_writer<W>(
     drop(frames);
     // A TCP half's shutdown doesn't wait on the client; bounded all the
     // same, as the write was.
-    let _ = crate::clock::timeout(stall, write.shutdown()).await;
+    let _ = tokio::time::timeout(stall, write.shutdown()).await;
 }
 
 /// A frame onto the burst: 1 if it went. Its first four bytes are the
@@ -1829,7 +1829,7 @@ where
     W: AsyncWrite + Unpin,
 {
     while !buf.is_empty() {
-        match crate::clock::timeout(stall, write.write(buf)).await {
+        match tokio::time::timeout(stall, write.write(buf)).await {
             Ok(Ok(0)) => return Err(std::io::ErrorKind::WriteZero.into()),
             Ok(Ok(n)) => buf = &buf[n..],
             Ok(Err(e)) => return Err(e),
