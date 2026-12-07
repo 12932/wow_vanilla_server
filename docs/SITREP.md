@@ -5,6 +5,147 @@ fix the kobold's reach; focus on performance and robustness; write down every de
 review the code. [STATE.md](STATE.md) describes where wvs stands now. [DECISIONS.md](DECISIONS.md) keeps every
 question and decision in full; this page is the index.
 
+## Starting-zone deaths, overnight (2026-12-07): calls for you
+Your goal: drive the starting zones' deaths down, Northshire first, then the time to level 6. Work is on peon
+branch `fix/vendor-food` (on top of `feat/rogue-stealth`) and wvs `fix/hyperspawn-crowd`; nothing merged.
+Made without you while you slept; say which to change:
+- **Bots now eat and drink what they buy.** The brain knew only a mage's conjured water and food, so every
+  bot with vendor bread and water counted as unsupplied and never sat to rest (0 drinks begun in every run).
+  `consume::DRINKS`/`MEALS` add the plain vendor items by level tier (vmangos `spellcategory_1` 59 and 11,
+  without faire, event and battleground items); the best its level may use, a conjured one first in its tier.
+  Northshire: deaths 29 -> 15, drinks 0 -> 111, quests 85 -> 90.
+- **A bot out of food still rests** (sits and regenerates), where it used to pull on at any health.
+- **A pull is priced again while the bot walks to it**, not only when picked (up to 50 yd off): the thugs
+  pace into range meanwhile. It turns back only once the cost is 15% over its budget (`PULL_SLACK`).
+- **A quest object's guards are cleared first.** The warlock's tome (The Stolen Tome, its imp) lies among the
+  thugs; walking in killed one warlock 8 times in a run. Hostiles that would notice it at the object are pulled
+  one at a time, the cheapest within its budget; none affordable, it keeps clear and asks for a partner.
+- **A quest its giver didn't offer is asked for again after each turn-in.** Milly Osworth (3903) needs
+  Brotherhood of Thieves and Wolves Across the Border first (vmangos `NextQuestId` on those, which the route
+  doesn't read): asked early, it was put down as missing for good, with Milly's Harvest and Grape Manifest.
+- **Northshire, 10 bots, 2 game hours at speed 10** (`results/2026-12-07/northshire-*`):
+
+  | run | change | deaths | quests |
+  |---|---|---|---|
+  | 8 | before tonight | 29 | 85 |
+  | 10 | vendor food | 15 | 90 |
+  | 11 | + pull priced while walking | 13 | 89 |
+  | 12 | + object guards cleared | 5 | 90 |
+  | 14 | + quests not offered asked again, a one-quest window an answer | 7 | 109 |
+  | 15 | + arriving counts height (Brother Neals' tower) | 20 (13 one warlock) | 117 |
+  | 16 | + a ghost waits for a safe spot | 9 | 121 |
+  | 17 | trial: every quest taken at its level | 5 | 121 |
+  | 18 | quests of level 4+ at their level, below that a level early | 6 | 120 |
+  | 19 | + talking range 5.3 yd in 3D | 6 | 112 |
+  | 20 | + an unanswered trainer list asked again | **0** | 108 |
+  | 21 | + a free bot comes to help one alone | 5 | 121 |
+
+- **Elwynn, to time level 6** (`--zone elwynn`: Northshire, then the guide's route on through Goldshire; same 10
+  bots, 2 game hours):
+
+  | run | change | deaths | quests | at level 6 | median game min to 6 |
+  |---|---|---|---|---|---|
+  | 1 | baseline | 30 | 147 | 9/10 | 58 |
+  | 2 | a visit coming nearer isn't given up | 25 | 144 | 9/10 | 77 |
+  | 3 | + a ghost counts a wanderer's pacing | 34 | 153 | 10/10 | 72 |
+  | 4 | + a pull counts those in notice of the way | 18 | 162 | 10/10 | 73 |
+  | 5 | + a travelling bot walks round one too dear | 17 | 142 | 8/10 | 72 |
+  | 6 | (target-drop logging only) | 35 | 158 | 10/10 | 79 |
+  | 7 | + a filler it goes for stays its target | 15 | 150 | 8/10 | 67 |
+  | 8 | + a stuck bot goes round (watchdog) | 11 | 151 | 9/10 | 70 |
+  | 9 | + each way round wider | 9 | 144 | 8/10 | 68 |
+  | 10 | + every other way round forward | 22 | 146 | 10/10 | 65 |
+  | 11 | + bolder guard clearing, grinding at 70% | 31 | 150 | 10/10 | 69 |
+  | 12 | + a filler pulled only alone | 25 | 144 | 8/10 | 72 |
+  | 13 | + step out of a dear one's notice; bolder guards reverted | 12 | 143 | 9/10 | 66 |
+  | 14 | + a quest too dear a while is put off two levels | 15 | 160 | 9/10 | 68 |
+  | 15 | + a way ends short at a climb too steep | 18 | 157 | 10/10 | 73 |
+  | 16 | + sell at a vendor passed (reverted after) | 16 | 153 | 10/10 | 68 |
+  | 17 | + a pet's master summons before it pulls | 12 | 161 | 10/10 | 66 |
+  | 18 | + walk round any two levels over | 13 | **164** | 10/10 | 70 |
+  | 19 | (time accounting only) | **8** | 143 | 9/10 | 66 |
+  | 20 | (the same binary: a release build had failed) | 12 | 155 | 10/10 | 66 |
+  | 21 | (way time split) | 15 | 152 | 9/10 | 63 |
+  | 22 | + near NPCs first, far after the quests held | 15 | 149 | 10/10 | 70 |
+
+  Runs vary a lot (one bot's stall moves the median by 20 min); read the trend over several, not one.
+  - **Visits given up on the way.** A visit with no news for 180 game s was dropped wherever the bot stood; Elwynn's
+    givers are up to 800 yd apart, so Report to Goldshire, Give Gerard a Drink and Young Lovers were lost as missing.
+    Coming 10 yd nearer now starts the wait again (`quests::VISIT_PROGRESS`).
+  - **Revived beside its killer.** A level 6 paladin died 12 times in eastern Elwynn: a level 9 Defias bandit paces,
+    and the ghost chose a spot 25 yd from it that it reached in 2 s. A wanderer now counts 10 yd further in a spot's
+    danger, so the ghost waits for it (up to the 2 minutes it already had).
+  - **A pull's walk counts.** In run 3, 19 of 34 deaths were level 6 bots in Fargodeep Mine, grinding vermin while
+    they waited for level 7 (their next quests): each pulled one alone 30 yd off and met the two or three it passed.
+    A pull now also counts the threat of each creature whose notice takes in the way to it (not those already in
+    notice of where the bot stands: they come, or don't, either way). `danger::pull_cost_from`. Run 4: 18 deaths.
+  - **Deaths: from 30 to 12-18 a run.** What did it, past runs 1-4:
+    - *Travel:* a questing bot on its way looks 60 yd ahead and walks round a creature too dear for it alone, or two
+      levels over it whatever its means (`danger::detour`); in such a one's notice already (revived by it), it steps
+      out first. The bear by the road and the Defias bandits west of Goldshire killed 4-7 a run before; 0-4 after.
+    - *Fillers:* a creature no quest wants is pulled only alone (Fargodeep's vermin, two at a time, then a third,
+      were most of a run's deaths); grinding while it waits for a quest's level spends 70% of its means.
+    - *Stuck bots:* two flip-flops found and fixed (a filler dropped every other tick, "at its quarry" or not; a
+      visit given up on the way). A watchdog: no nearer its goal in 60 s, it goes round by a way point beside it,
+      each wider, every other one forward. And a way's next 60 yd are checked against the client's climb: the
+      navmesh crosses the hill above Northshire's gate, which the client won't climb, and bots stood stranded on
+      it for half a run (876 refused climbs in one run, 95 after). **A navmesh bake question for you**: that hill's
+      polygons are walkable in the bake and not to the client.
+    - *Quests too dear alone:* put off for two levels after 4 minutes, so the route's next quests go on (a warlock
+      without its imp held back from The Stolen Tome's thugs a whole run).
+    - *Pets:* a warlock or hunter without its pet out holds off a pull up to 30 s for the summons.
+    - **Tried and reverted:** guard clearing growing bolder after a while (the warlock took its tome once in two,
+      dying 8-11 times); selling at any vendor passed (114 trips against 68, no time saved).
+  - **Where the time to level 6 goes** (each bot logs it at each level now; mean game minutes, run 21, level 5 to 6):
+    on its way to an NPC 6.8, about its hunt (searching for its quarry) 5.1, fighting 3.3, going for a pull 2.2,
+    waiting 2.2, to a vendor 1.1, resting 0.9. Resting and mana are no part of it (spend-mana-freely holds). Walking is
+    over half. Visiting near NPCs first and far ones after the quests held (run 22) took the NPC walking to 5.5, but
+    the search for quarry and the waiting grew as much: ten bots on the same quests share the same spawns, and that
+    contention is the run's own (a real realm spreads its players out).
+  - **Where I'd go next for time** (not done): the guide route's order itself (it sends a level 5 bot between
+    Northshire, Goldshire and the farms); a hearthstone to Goldshire; more bots spread over more of the zone's quests
+    at once (fewer per spawn). Runs vary by 7 minutes either way, so a gain of less than that needs several runs to see.
+  - **Time to level 6 hasn't moved:** a median of 65-73 game minutes, run 1's 58 an outlier (it lost quests as
+    missing and its bots ran on to the next). Levels 5 to 6 take longest. Next I look at where that time goes
+    (resting, holding back, walking, vendor trips).
+  - Previously: **Your call, next:** bots' travel ignores danger (done: option (a), above). Run 4's level 9 Young Forest Bear by the road west of
+    Goldshire killed passing level 5-6 bots four times. A player walks round it. Options: (a) after a route is found,
+    sidestep its points out of the notice of creatures too dear for the bot (cheap, local); (b) give the navmesh
+    query area costs near such creatures (proper, more work). I'd do (a) first.
+  - Time to level 6 sits at a median of about 72 game minutes, across Northshire and Elwynn alike; runs move it
+    15 minutes either way. Levels 5 to 6 take the longest (about 30 minutes): bots wait for quests of their
+    level, grinding meanwhile.
+
+  Level 6 inside Northshire: 0 of 10 (run 12), 4 (14), 8 (15, median 63 game min), 5 (16, median 69).
+- **Brother Neals** (Grape Manifest's ender) stands atop the abbey's tower, 31 yd up. Arrival and talking range were
+  measured across only: bots stood beneath him, said hello unanswered and gave the quest up. Both now count height
+  (arrival within twice its radius up or down, 6 yd at least).
+- **A giver with one quest for the bot answers hello with that quest's window** (wvs `hello`, as mangos's
+  `SendPreparedQuest`), not a list: peon now takes request-items and reward windows as the answer. Without it, a bot
+  sent back to Deputy Willem said hello to him for the rest of the run (run 13: 52 quests).
+- **A ghost whose every spot near its corpse is in a pack's notice waits** up to 120 s more for the pack to pace
+  off (`danger::RECLAIM_WAIT`), then comes back at the safest. A warlock revived among thugs died 7 times in 2 minutes.
+- **No imp before The Stolen Tome**: vmangos's warlock starts without Summon Imp and no trainer sells it; the quest
+  is the only way, as in 1.12.
+- **Quests of level 4 and up are taken at their level** (`quests::TAKE_AT_LEVEL_FROM`), the first quests still a
+  level early. Five of nine deaths in run 16 were level 3 bots on Brotherhood of Thieves among thugs in threes.
+  Taking every quest at its level (run 17) left fresh bots idle at level 1 for up to 27 game minutes.
+- **Trainers.** Every abbey trainer was missed now and then (a warlock first trained at 6): asked while running,
+  the bot's place on the server lags a few yards, the trainer-list request is dropped unanswered, and the bot
+  waited for it until its trip was given up. It now asks again after 5 s (`LIST_AGAIN`); talking range is also
+  5.3 yd in 3D (was 4.5 across), inside the server's 5 yd past both bodies.
+- **A free bot comes to help** one that wants a partner and finds no other wanting one (`danger::Pairs::free`,
+  `HELP_YARDS` 150, within 2 levels): the asker leads and invites, the helper keeps by it until they part. Before,
+  pairs needed two bots both wanting help: the imp-less warlock held back from the thug camp all of run 20, its
+  later quests waiting on it (0 deaths, but 6 quests).
+- **Seen, not fixed yet:** a priest in run 19 flip-flopped for 10 minutes between a thug 61 yd off and a spot by
+  it: the hunt picks it each tick and something drops it; I haven't found what.
+- **Left as is:** a priest re-buffing a friend out of sight every 10 game seconds (its 3 s back-off at speed 10).
+
+- **Level 6 needs Elwynn.** Every bot is 5 at 30 to 50 game minutes, then Northshire runs dry (a level 5 needs 2,800
+  XP for 6, and little of Northshire is left by then). The `elwynn` zone key (Northshire start, Elwynn's box, the guide's route to
+  12) is what I time level 6 with.
+
 ## Fuzzing, layers 1 and 2 (2026-12-06): calls for you
 Decision 111 in [DECISIONS.md](DECISIONS.md) (`test/fuzz-decode`, merged). It found no bug. Made without you while
 you slept; say which to change:
