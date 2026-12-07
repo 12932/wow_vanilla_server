@@ -396,7 +396,7 @@ pub fn offer_summon(map: &Map, summoner: Guid, target: Guid) {
         to: map.key,
         at: s.position(),
         orientation: s.movement.orientation,
-        until: Instant::now() + SUMMON_FOR,
+        until: crate::clock::now() + SUMMON_FOR,
     };
     let zone = s.zone;
     crate::game::map::call_player(&map.realm, target, move |m| {

@@ -107,12 +107,12 @@ where
 {
     let mut rest = Duration::ZERO;
     loop {
-        let began = Instant::now();
+        let began = crate::clock::now();
         match tokio::spawn(start()).await {
             Ok(()) => return,
             Err(e) if e.is_panic() => {
                 // A panic days after the last isn't a loop of them.
-                if began.elapsed() >= lasted {
+                if crate::clock::since(began) >= lasted {
                     rest = Duration::ZERO;
                 }
                 let e = message(&*e.into_panic());
@@ -120,7 +120,7 @@ where
                     "{what} panicked: {e}; starting it again in {} s",
                     rest.as_secs()
                 );
-                tokio::time::sleep(rest).await;
+                crate::clock::sleep(rest).await;
                 rest = (rest * 2).clamp(Backoff::MIN, Backoff::MAX);
             }
             Err(_) => return,
@@ -247,7 +247,7 @@ mod tests {
             async move {
                 let n = {
                     let mut t = seen.lock();
-                    t.push(Instant::now());
+                    t.push(crate::clock::now());
                     t.len()
                 };
                 match n {
@@ -273,7 +273,7 @@ mod tests {
     #[test]
     fn a_step_that_panics_rests_longer_each_time_and_a_good_run_clears_it() {
         let mut b = Backoff::default();
-        let t0 = Instant::now();
+        let t0 = crate::clock::now();
         let mut ran = 0;
         assert!(!b.run("a step", t0, || panic!("one")));
         assert!(b.resting(t0));

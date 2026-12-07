@@ -212,7 +212,7 @@ pub fn start(realm: &std::sync::Arc<crate::game::Realm>) {
         }
     }
     tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(EVERY);
+        let mut ticker = crate::clock::interval(EVERY);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut guard = Guard::default();
         loop {
@@ -224,7 +224,7 @@ pub fn start(realm: &std::sync::Arc<crate::game::Realm>) {
             let Some(rss) = crate::game::stats::rss_kb().map(|kb| kb * 1024) else {
                 continue;
             };
-            let Some(change) = guard.look(Instant::now(), rss, limit, &timings) else {
+            let Some(change) = guard.look(crate::clock::now(), rss, limit, &timings) else {
                 continue;
             };
             set(guard.on());
@@ -279,7 +279,7 @@ mod tests {
     /// the line froze.)
     #[test]
     fn a_guard_that_brings_nothing_down_lets_go_and_rests() {
-        let t0 = Instant::now();
+        let t0 = crate::clock::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
         let mut g = Guard::default();
         let t = Timings::default();
@@ -314,7 +314,7 @@ mod tests {
     /// does; and a change between looks applies at the next.
     #[test]
     fn a_guard_holds_and_rests_as_long_as_its_settings_say() {
-        let t0 = Instant::now();
+        let t0 = crate::clock::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
         let secs = Duration::from_secs;
         let t = Timings {

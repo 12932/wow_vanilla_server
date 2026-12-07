@@ -666,7 +666,7 @@ pub fn start(realm: &Arc<Realm>) {
     tracing::info!("{} transports running", routes.len());
     let weak = Arc::downgrade(realm);
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(TICK);
+        let mut tick = crate::clock::interval(TICK);
         // Each route under its own watch: one that panics rests while the
         // rest sail on. Before, a panic stopped them all.
         let mut watch: Vec<crate::game::supervisor::Backoff> =
@@ -678,7 +678,7 @@ pub fn start(realm: &Arc<Realm>) {
             let Some(realm) = weak.upgrade() else {
                 return;
             };
-            let (now, at) = (crate::game::uptime_ms(), std::time::Instant::now());
+            let (now, at) = (crate::game::uptime_ms(), crate::clock::now());
             for ((r, b), last) in routes.iter_mut().zip(&mut watch).zip(&mut carried) {
                 b.run("a transport's clock", at, || {
                     #[cfg(test)]

@@ -298,8 +298,8 @@ fn enqueue(realm: &Realm, g: Guid, area: u32, team: Team, class: u8) {
             class,
             leader: group != 0,
             group,
-            since: Instant::now(),
-            progress_at: Instant::now() + PROGRESS_EVERY,
+            since: crate::clock::now(),
+            progress_at: crate::clock::now() + PROGRESS_EVERY,
         });
     }
     for m in members {
@@ -489,7 +489,7 @@ fn class_of(realm: &Realm, g: Guid) -> u8 {
 /// Match each dungeon's queue: parties take who they lack, and players
 /// alone make parties of their own.
 pub fn sweep(realm: &Realm) {
-    let now = Instant::now();
+    let now = crate::clock::now();
     // Those alone offline leave: one lost with their map had no logout.
     // Kept, the longest waiting of them would lead, and every player alone
     // be handed to them and grouped with no one. One alone now in a group

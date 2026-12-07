@@ -1360,7 +1360,7 @@ impl Kept {
                 );
             }
         }
-        let now = std::time::Instant::now();
+        let now = crate::clock::now();
         let first = self.failing_since.is_none();
         if first {
             self.failing_since = Some(now);
@@ -1390,7 +1390,7 @@ impl Kept {
             self.health.failing.store(false, Ordering::Relaxed);
             info!(
                 "the character store writes again, after {:.0} s: what it kept is written",
-                since.elapsed().as_secs_f32()
+                crate::clock::since(since).as_secs_f32()
             );
         }
     }
@@ -1415,12 +1415,12 @@ enum Next {
 
 /// The next request, or `TimeUp` after `limit`.
 fn next_within(rx: &mut mpsc::UnboundedReceiver<Request>, limit: std::time::Duration) -> Next {
-    let deadline = std::time::Instant::now() + limit;
+    let deadline = crate::clock::now() + limit;
     loop {
         match rx.try_recv() {
             Ok(r) => return Next::Request(r),
             Err(mpsc::error::TryRecvError::Disconnected) => return Next::Closed,
-            Err(mpsc::error::TryRecvError::Empty) if std::time::Instant::now() >= deadline => {
+            Err(mpsc::error::TryRecvError::Empty) if crate::clock::now() >= deadline => {
                 return Next::TimeUp;
             }
             Err(mpsc::error::TryRecvError::Empty) => {

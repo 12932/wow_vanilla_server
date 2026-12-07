@@ -233,7 +233,7 @@ impl Active {
     /// Set out now, not after the start delay.
     pub fn skip_start(&mut self) {
         if let Kind::Escort { start_at, .. } = &mut self.kind {
-            *start_at = Instant::now() - Duration::from_secs(1);
+            *start_at = crate::clock::now() - Duration::from_secs(1);
         }
     }
 

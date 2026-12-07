@@ -512,7 +512,7 @@ mod tests {
             let friends = (1..=50).map(|k| guid::player((i + k) % n)).collect();
             l.set_friends(guid::player(i), friends);
         }
-        let started = std::time::Instant::now();
+        let started = crate::clock::now();
         let told: usize = (0..n).map(|i| l.watchers(guid::player(i)).len()).sum();
         let took = started.elapsed();
         assert_eq!(told, 50 * n as usize);

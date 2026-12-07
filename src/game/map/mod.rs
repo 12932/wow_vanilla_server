@@ -478,7 +478,7 @@ impl MapProfile {
             awake: Plot::new(&format!("{name}: creatures awake"), Format::Number),
             mailbox: Plot::new(&format!("{name}: mailbox"), Format::Number),
             outbound: Plot::new(&format!("{name}: outbound queued"), Format::Bytes),
-            plot_at: Instant::now(),
+            plot_at: crate::clock::now(),
         })
     }
 }
@@ -917,7 +917,7 @@ fn handle_guarded(map: &mut Map, event: MapEvent) -> bool {
             MapEvent::Call(_) => "a call",
             MapEvent::Shutdown(_) | MapEvent::Stop => "the stop",
         };
-        EventProbe(map.key, bench_probe::event_start(), Instant::now(), kind)
+        EventProbe(map.key, bench_probe::event_start(), crate::clock::now(), kind)
     });
     match guarded(map, "an event", |m| m.handle_event(event)) {
         Some(stop) => stop,
@@ -937,7 +937,7 @@ struct EventProbe(MapKey, bench_probe::Start, Instant, &'static str);
 #[cfg(all(feature = "world-bench", unix))]
 impl Drop for EventProbe {
     fn drop(&mut self) {
-        bench_probe::event_done(self.0, &self.1, self.2.elapsed(), self.3);
+        bench_probe::event_done(self.0, &self.1, crate::clock::since(self.2), self.3);
     }
 }
 
@@ -1013,7 +1013,7 @@ pub(crate) fn after_event(map: &mut Map) {
         EventProbe(
             map.key,
             bench_probe::event_start(),
-            Instant::now(),
+            crate::clock::now(),
             "after events",
         )
     });
@@ -1027,10 +1027,10 @@ async fn run(mut map: Map, mut rx: mpsc::UnboundedReceiver<MapEvent>) {
         let _z = crate::zone!("populate");
         world::populate(m)
     });
-    let mut report_at = Instant::now() + REPORT_EVERY;
+    let mut report_at = crate::clock::now() + REPORT_EVERY;
     // `WVS_STATS_FILE`'s numbers, if it is on.
     let mut sampler = crate::game::stats::Sampler::default();
-    let mut ticker = tokio::time::interval(UPDATE_INTERVAL);
+    let mut ticker = crate::clock::interval(UPDATE_INTERVAL);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // A run of movement packets' broadcasts, kept past its burst for the
     // next (`[network] broadcast_batch_ms`): pushed at the update, at an
@@ -1039,14 +1039,14 @@ async fn run(mut map: Map, mut rx: mpsc::UnboundedReceiver<MapEvent>) {
     loop {
         let flush_at = parked
             .as_ref()
-            .map(|p| tokio::time::Instant::from_std(p.since() + map.batch.window()));
+            .map(|p| p.since() + map.batch.window());
         tokio::select! {
             // An update due runs before the next burst of events: the
             // burst's cap (`EVENT_BURST`) is only worth anything if the
             // ticker wins when both are ready (unbiased, it was a coin).
             biased;
             _ = ticker.tick() => {
-                let began = Instant::now();
+                let began = crate::clock::now();
                 // What the update sends each client goes in one push at its
                 // end.
                 {
@@ -1062,7 +1062,7 @@ async fn run(mut map: Map, mut rx: mpsc::UnboundedReceiver<MapEvent>) {
                 }
                 // The window steered by the thread's load: the update and
                 // its push taken, then a look once an update.
-                let now = Instant::now();
+                let now = crate::clock::now();
                 map.batch.took(now - began);
                 let batching = map.cfg.broadcast_batch;
                 map.batch.look(&batching, now, rx.len(), batch::cpu_share());
@@ -1087,17 +1087,17 @@ async fn run(mut map: Map, mut rx: mpsc::UnboundedReceiver<MapEvent>) {
             }
             () = async {
                 match flush_at {
-                    Some(at) => tokio::time::sleep_until(at).await,
+                    Some(at) => crate::clock::sleep_until(at).await,
                     None => std::future::pending().await,
                 }
             } => {
-                let began = Instant::now();
+                let began = crate::clock::now();
                 drop(parked.take());
-                map.batch.took(began.elapsed());
+                map.batch.took(crate::clock::since(began));
             }
             event = rx.recv() => {
                 let Some(event) = event else { break };
-                map.now = Instant::now();
+                map.now = crate::clock::now();
                 let burst = map.now;
                 let sampled = crate::game::stats::on().then_some(map.now);
                 // A run of movement packets is corked: what it sends each
@@ -1119,7 +1119,7 @@ async fn run(mut map: Map, mut rx: mpsc::UnboundedReceiver<MapEvent>) {
                 let mut stop = false;
                 let mut handled = 1;
                 for _ in 0..512 {
-                    if burst.elapsed() >= EVENT_BURST {
+                    if crate::clock::since(burst) >= EVENT_BURST {
                         break;
                     }
                     match rx.try_recv() {
@@ -1141,9 +1141,9 @@ async fn run(mut map: Map, mut rx: mpsc::UnboundedReceiver<MapEvent>) {
                 {
                     parked = c.park();
                 }
-                map.batch.took(burst.elapsed());
+                map.batch.took(crate::clock::since(burst));
                 if let Some(at) = sampled {
-                    sampler.events(handled, at.elapsed());
+                    sampler.events(handled, crate::clock::since(at));
                 }
                 if stop {
                     break;
@@ -1308,7 +1308,7 @@ fn let_go(realm: &Realm, key: MapKey, event: MapEvent) {
                 // From the world: they leave it as at a logout.
                 ArrivalKind::Transfer(mut p) => {
                     p.row.map = key.map;
-                    realm.store.save(p.to_row(Instant::now()));
+                    realm.store.save(p.to_row(crate::clock::now()));
                     social::went_offline(realm, online.guid);
                 }
                 // Never in it: no one heard they came.
@@ -1378,7 +1378,7 @@ fn hand_on(map: &Map, rest: Vec<MapEvent>) {
 
 impl Map {
     pub fn new(key: MapKey, realm: Arc<Realm>, handle: MapHandle) -> Self {
-        let now = Instant::now();
+        let now = crate::clock::now();
         let instance = instance_script::State::for_map(&realm.data, key.map, key.instance);
         let profile = MapProfile::new(key, &realm);
         let outdoor = outdoor_pvp::for_map(key, &realm.config().outdoor_pvp);
@@ -1421,12 +1421,12 @@ impl Map {
             next_object_counter: 1,
             own_counters: ahash::AHashSet::new(),
             next_spline_id: 1,
-            member_stats_at: Instant::now(),
-            member_stats_last: Instant::now(),
-            member_stats_epoch: Instant::now(),
+            member_stats_at: crate::clock::now(),
+            member_stats_last: crate::clock::now(),
+            member_stats_epoch: crate::clock::now(),
             empty_since: None,
             stopping: false,
-            battleground: battleground::for_map(key, Instant::now()),
+            battleground: battleground::for_map(key, crate::clock::now()),
             valley: (key == MapKey::world(battleground::AV_MAP)).then(Default::default),
             globals: Vec::new(),
             loot_state: Default::default(),
@@ -2099,7 +2099,7 @@ impl Map {
         let _frame = crate::tracy::Frame::begin(self.profile.as_ref().map(|p| p.frame));
         let z = crate::zone!("update");
         z.value(u64::from(self.key.map));
-        let started = Instant::now();
+        let started = crate::clock::now();
         self.now = started;
         self.stats.updates += 1;
         // A reload's settings, if there was one: one atomic load, and the
@@ -2171,7 +2171,7 @@ impl Map {
         self.create_cache.clear();
         self.shared_frames.clear();
 
-        let took = started.elapsed();
+        let took = crate::clock::since(started);
         self.stats.last_update = took;
         self.stats.window_updates += 1;
         self.stats.window_total += took;

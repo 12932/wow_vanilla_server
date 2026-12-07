@@ -23,7 +23,7 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use ahash::AHashMap;
 use wow_world_messages::Guid;
@@ -328,7 +328,7 @@ fn default_name(map: u32, instance: u32) -> String {
 }
 
 fn unix_ms() -> u64 {
-    SystemTime::now()
+    crate::clock::system_now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
 }
@@ -358,7 +358,7 @@ impl Recorder {
             .name(format!("record {map}/{instance}"))
             .spawn(move || write_all(file, rx, ground))
             .map_err(|e| format!("the recorder's thread: {e}"))?;
-        let now = Instant::now();
+        let now = crate::clock::now();
         let r = Box::new(Self {
             tx: Some(tx),
             writer: Some(writer),
@@ -389,7 +389,7 @@ impl Recorder {
 
     /// An event, now.
     pub fn push(&self, ev: Ev) {
-        let t = self.ms(Instant::now());
+        let t = self.ms(crate::clock::now());
         self.events.lock().push((t, ev));
     }
 
@@ -1162,7 +1162,7 @@ pub fn update(map: &mut Map) {
     let now = map.now;
     if now >= r.next_sample {
         r.next_sample = (r.next_sample + r.every).max(now);
-        let t = r.ms(Instant::now());
+        let t = r.ms(crate::clock::now());
         let mut out = Vec::with_capacity(256);
         observe_players(map, &mut r, now, t, &mut out);
         observe_creatures(map, &mut r, now, t, &mut out);
@@ -1517,7 +1517,7 @@ pub fn command(map: &mut Map, g: Guid, args: &[&str]) -> String {
                 map.key.map,
                 map.key.instance,
                 r.file,
-                r.since.elapsed().as_secs(),
+                crate::clock::since(r.since).as_secs(),
                 r.events_pushed
             ),
             None => format!("Not recording {} #{}.", map.key.map, map.key.instance),

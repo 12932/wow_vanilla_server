@@ -816,7 +816,7 @@ mod tests {
 
     #[test]
     fn towers_burn_and_graveyards_change_hands() {
-        let now = Instant::now();
+        let now = crate::clock::now();
         let mut av = Av::new();
         assert_eq!(av.event_state(3), 5, "Snowfall starts neutral");
         assert_eq!(av.event_state(0), 1);

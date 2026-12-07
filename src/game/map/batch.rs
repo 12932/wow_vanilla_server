@@ -106,14 +106,16 @@ pub fn start_cpu() {
     // The cores it may run on (its affinity's, on Linux).
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
     tokio::spawn(async move {
-        let mut at = Instant::now();
+        // The machine's CPU over the machine's time, whatever the world's
+        // clock ([`crate::clock`]).
+        let mut at = std::time::Instant::now();
         let mut ticker = tokio::time::interval(CPU_EVERY);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             ticker.tick().await;
             let Some(now) = cpu_time() else { return };
             let wall = at.elapsed();
-            at = Instant::now();
+            at = std::time::Instant::now();
             if wall.is_zero() {
                 continue;
             }
@@ -307,7 +309,7 @@ mod tests {
 
     #[test]
     fn sustained_load_doubles_it_to_its_max_a_step_a_second() {
-        let (c, mut now) = (cfg(), Instant::now());
+        let (c, mut now) = (cfg(), crate::clock::now());
         let mut w = BatchWindow::new(&c);
         w.look(&c, now, 0, 0.0);
         let trace = run(&mut w, &c, &mut now, 6.0, 0.9, 0);
@@ -326,7 +328,7 @@ mod tests {
 
     #[test]
     fn it_halves_to_its_min_as_the_load_eases() {
-        let (c, mut now) = (cfg(), Instant::now());
+        let (c, mut now) = (cfg(), crate::clock::now());
         let mut w = BatchWindow::new(&c);
         w.look(&c, now, 0, 0.0);
         run(&mut w, &c, &mut now, 6.0, 0.9, 0);
@@ -343,7 +345,7 @@ mod tests {
 
     #[test]
     fn between_the_thresholds_it_holds() {
-        let (c, mut now) = (cfg(), Instant::now());
+        let (c, mut now) = (cfg(), crate::clock::now());
         let mut w = BatchWindow::new(&c);
         w.look(&c, now, 0, 0.0);
         let trace = run(&mut w, &c, &mut now, 20.0, 0.55, 0);
@@ -362,7 +364,7 @@ mod tests {
 
     #[test]
     fn a_deep_mailbox_counts_as_busy() {
-        let (c, mut now) = (cfg(), Instant::now());
+        let (c, mut now) = (cfg(), crate::clock::now());
         let mut w = BatchWindow::new(&c);
         w.look(&c, now, 0, 0.0);
         run(&mut w, &c, &mut now, 5.0, 0.5, 5000);
@@ -376,7 +378,7 @@ mod tests {
 
     #[test]
     fn never_past_its_bounds() {
-        let (c, mut now) = (cfg(), Instant::now());
+        let (c, mut now) = (cfg(), crate::clock::now());
         let mut w = BatchWindow::new(&c);
         w.look(&c, now, 0, 0.0);
         for (secs, busy) in [(30.0, 1.0), (30.0, 0.0), (3.0, 0.95), (10.0, 0.2)] {
@@ -415,7 +417,7 @@ mod tests {
     #[test]
     fn the_servers_cpu_steers_it_too() {
         let c = cfg();
-        let mut now = Instant::now();
+        let mut now = crate::clock::now();
         let mut w = BatchWindow::new(&c);
         w.look(&c, now, 0, 0.0);
         // Its cores 95% busy, the map's thread idle: up.
@@ -448,7 +450,7 @@ mod tests {
     #[test]
     fn fixed_never_moves() {
         let c = BatchConfig::fixed(ms(20));
-        let mut now = Instant::now();
+        let mut now = crate::clock::now();
         let mut w = BatchWindow::new(&c);
         w.look(&c, now, 0, 0.0);
         for busy in [1.0, 0.0] {

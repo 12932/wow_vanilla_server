@@ -139,14 +139,14 @@ pub fn start_timers(realm: &Arc<Realm>) {
     }
     let weak = Arc::downgrade(realm);
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(SWEEP_EVERY);
+        let mut tick = crate::clock::interval(SWEEP_EVERY);
         let mut watch = Watch::default();
         loop {
             tick.tick().await;
             let Some(realm) = weak.upgrade() else {
                 return;
             };
-            sweep_watched(&realm, &mut watch, std::time::Instant::now());
+            sweep_watched(&realm, &mut watch, crate::clock::now());
         }
     });
 }

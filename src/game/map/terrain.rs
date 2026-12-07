@@ -467,7 +467,7 @@ impl Terrain {
             present,
             tiles: AHashMap::new(),
             background: None,
-            now: Instant::now(),
+            now: crate::clock::now(),
         })
     }
 
@@ -581,12 +581,12 @@ impl Terrain {
             .filter(|(_, s)| s.tile.is_some() && now.saturating_duration_since(s.used) > idle)
             .map(|(k, _)| *k)
             .collect();
-        let started = Instant::now();
+        let started = crate::clock::now();
         let mut n = 0;
         while let Some(key) = idle.pop() {
             self.tiles.remove(&key);
             n += 1;
-            if started.elapsed() >= budget {
+            if crate::clock::since(started) >= budget {
                 break;
             }
         }
