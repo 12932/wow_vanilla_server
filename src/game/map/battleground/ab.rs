@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn a_base_is_contested_then_held() {
-        let now = Instant::now();
+        let now = crate::clock::now();
         let mut ab = Ab::default();
         assert_eq!(ab.state(0), 0);
         assert_eq!(ab.nodes[0].assault(0, now, CAPTURE), Assault::Assaulted);

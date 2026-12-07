@@ -341,7 +341,7 @@ pub fn call(map: &mut Map, who: Champion, city: u32, near: Vector3d, foe: Guid) 
             return;
         }
         s.place = Place::Leaving;
-        s.called_at = Some(Instant::now());
+        s.called_at = Some(crate::clock::now());
     }
     info!("{}: {} is called to area {city}", map.key, who.name());
     let to = map.key;
@@ -822,7 +822,7 @@ fn update_one(map: &mut Map, who: Champion) {
         // Home, the call lost: they stay.
         Place::Leaving => {
             let mut s = who.state(&map.realm).lock();
-            if s.called_at.is_some_and(|t| t.elapsed() > STALE) {
+            if s.called_at.is_some_and(|t| crate::clock::since(t) > STALE) {
                 s.place = Place::Home;
             }
         }
@@ -835,7 +835,7 @@ fn update_one(map: &mut Map, who: Champion) {
                 .state(&map.realm)
                 .lock()
                 .home_by
-                .is_some_and(|t| t.elapsed() > STALE) =>
+                .is_some_and(|t| crate::clock::since(t) > STALE) =>
         {
             warn!("{}'s way home was lost; bringing them home", who.name());
             come_home(map, who);
@@ -860,7 +860,7 @@ fn update_one(map: &mut Map, who: Champion) {
 fn returning(map: &Map, who: Champion, takes: Duration) {
     let mut s = who.state(&map.realm).lock();
     s.place = Place::Returning;
-    s.home_by = Some(Instant::now() + takes);
+    s.home_by = Some(crate::clock::now() + takes);
 }
 
 /// The city: they are kept in it, and at peace long enough, they go home.

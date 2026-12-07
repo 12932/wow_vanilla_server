@@ -2401,13 +2401,13 @@ fn battleground(map: &mut Map, g: Guid, args: &[&str]) -> Option<String> {
                     invited: Default::default(),
                     members: Default::default(),
                     offline: Default::default(),
-                    started: std::time::Instant::now(),
+                    started: crate::clock::now(),
                     ended: false,
                     began: None,
                     ended_at: None,
                 };
                 m.invited
-                    .insert(g, (team, std::time::Instant::now() + map.cfg.bg_invite_for));
+                    .insert(g, (team, crate::clock::now() + map.cfg.bg_invite_for));
                 bgs.matches.insert(id, m);
             }
             let frame = battlegrounds::status_frame(

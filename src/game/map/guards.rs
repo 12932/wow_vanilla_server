@@ -635,7 +635,7 @@ mod tests {
 
     #[test]
     fn an_alarm_halves_for_each_half_life_without_a_call() {
-        let t0 = Instant::now();
+        let t0 = crate::clock::now();
         let h = Duration::from_secs(300);
         let a = Alarm {
             guards: 64,

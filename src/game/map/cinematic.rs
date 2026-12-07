@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn the_camera_sits_on_the_last_waypoint_passed_and_ends() {
-        let t0 = Instant::now();
+        let t0 = crate::clock::now();
         let at = |x: f32| Vector3d { x, y: x, z: 0.0 };
         let c = Camera {
             started: t0,

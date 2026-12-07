@@ -17,7 +17,7 @@ use crate::game::map::{Map, MapKey, visibility};
 
 /// Load the map's navmesh and its spawns.
 pub fn populate(map: &mut Map) {
-    let started = Instant::now();
+    let started = crate::clock::now();
     let data = map.realm.data.clone();
     if let Some(dir) = map.cfg.nav_dir.as_ref() {
         let name = data
@@ -159,7 +159,7 @@ pub fn populate(map: &mut Map) {
             map.key,
             map.creatures.len(),
             map.gameobjects.len(),
-            started.elapsed().as_millis()
+            crate::clock::since(started).as_millis()
         );
     }
 }

@@ -24,7 +24,7 @@ pub const SMSG_CORPSE_RECLAIM_DELAY: u16 = 0x269;
 pub const DELAYS_MS: [i64; 3] = [30_000, 60_000, 120_000];
 
 pub fn unix_ms() -> i64 {
-    std::time::SystemTime::now()
+    crate::clock::system_now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
 }

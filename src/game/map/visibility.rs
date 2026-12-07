@@ -410,7 +410,7 @@ pub fn refresh_dirty(map: &mut Map) {
     for g in whole {
         unflag(map, g);
     }
-    let started = Instant::now();
+    let started = crate::clock::now();
     let budget = map.cfg.visibility_budget;
     let last = map.visibility_dirty.seq;
     let z = crate::zone!("objects refreshed");
@@ -421,7 +421,7 @@ pub fn refresh_dirty(map: &mut Map) {
             1
         } else {
             let v = &map.visibility_dirty;
-            let size = chunk_size(budget, started.elapsed(), v.per_refresh);
+            let size = chunk_size(budget, crate::clock::since(started), v.per_refresh);
             if budget.is_zero() {
                 size
             } else {
@@ -435,7 +435,7 @@ pub fn refresh_dirty(map: &mut Map) {
         if one_by_one {
             chunk[0].1 = Kind::Full;
         }
-        let began = Instant::now();
+        let began = crate::clock::now();
         // Past the budget, a chunk stops after the refresh at hand, the
         // update's first excepted, its rest waiting for the next update as
         // a chunk not begun would: two sides coming into each other's sight
@@ -450,9 +450,9 @@ pub fn refresh_dirty(map: &mut Map) {
         if worked < chunk.len() {
             map.visibility_dirty.put_back(&chunk[worked..]);
         }
-        map.visibility_dirty.per_refresh = began.elapsed() / worked.max(1) as u32;
+        map.visibility_dirty.per_refresh = crate::clock::since(began) / worked.max(1) as u32;
         map.visibility_dirty.last_worked = worked;
-        if started.elapsed() >= budget {
+        if crate::clock::since(started) >= budget {
             break;
         }
     }
@@ -549,7 +549,7 @@ fn run_until(
     let mut crowds = Crowds::new(map);
     let mut worked = 0;
     for (it, d) in items.iter().zip(decided) {
-        if until.is_some_and(|t| Instant::now() >= t) && (worked > 0 || !first) {
+        if until.is_some_and(|t| crate::clock::now() >= t) && (worked > 0 || !first) {
             break;
         }
         worked += 1;

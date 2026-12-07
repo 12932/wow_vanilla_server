@@ -302,7 +302,7 @@ impl Session {
                 // Replaced or kicked in turn, or gone, before it began.
                 _ = self.control_rx.recv() => return,
                 () = outbound.closed() => return,
-                () = tokio::time::sleep(REPLACE_WAIT) => {
+                () = crate::clock::sleep(REPLACE_WAIT) => {
                     warn!(
                         "{}'s other session hasn't ended in {REPLACE_WAIT:?}; disconnecting this one",
                         self.account
@@ -344,7 +344,7 @@ impl Session {
             };
             match next {
                 Next::Packet(Some(msg)) => {
-                    let now = std::time::Instant::now();
+                    let now = crate::clock::now();
                     recent.note(now, &msg);
                     let query = is_query(&msg);
                     let bucket = if query { &mut queries } else { &mut rate };
@@ -510,7 +510,7 @@ impl Session {
     /// the copy started again.
     async fn send_to_map(&mut self, event: MapEvent) -> bool {
         let mut event = event;
-        let deadline = tokio::time::Instant::now() + HANDED_ON_WAIT;
+        let deadline = crate::clock::now() + HANDED_ON_WAIT;
         let outbound = self.outbound.clone();
         let beat = matches!(event, MapEvent::Heartbeat(..));
         loop {
@@ -549,7 +549,7 @@ impl Session {
             let ctl = tokio::select! {
                 ctl = self.control_rx.recv() => ctl,
                 () = outbound.closed() => None,
-                () = tokio::time::sleep_until(deadline) => {
+                () = crate::clock::sleep_until(deadline) => {
                     warn!(
                         "{}'s map is gone, and none has them after {HANDED_ON_WAIT:?}; disconnecting",
                         self.account
@@ -1049,7 +1049,7 @@ impl Session {
             let _ = self.control.send(Control::Kick);
             return;
         }
-        let started = tokio::time::Instant::now();
+        let started = crate::clock::now();
         loop {
             let existing = self
                 .realm
@@ -1099,8 +1099,8 @@ impl Session {
                 } else {
                     LOGIN_WAIT
                 };
-                if started.elapsed() < wait {
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                if crate::clock::since(started) < wait {
+                    crate::clock::sleep(std::time::Duration::from_millis(5)).await;
                     continue;
                 }
             }
@@ -1609,7 +1609,7 @@ impl PacketRate {
         Self {
             per_sec,
             tokens: per_sec * 3.0,
-            at: std::time::Instant::now(),
+            at: crate::clock::now(),
         }
     }
 
@@ -1744,11 +1744,11 @@ impl Recent {
 #[cfg(test)]
 mod rate_tests {
     use super::*;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     #[test]
     fn a_flood_runs_dry_and_a_steady_client_never_does() {
-        let start = Instant::now();
+        let start = crate::clock::now();
         let mut flood = PacketRate::new(10);
         let allowed = (0..100).filter(|_| flood.allow(start)).count();
         assert_eq!(allowed, 30);
@@ -1785,7 +1785,7 @@ mod rate_tests {
     /// first, and forgets what is older than a few seconds.
     #[test]
     fn the_recent_packets_are_counted_by_kind() {
-        let start = Instant::now();
+        let start = crate::clock::now();
         let mut r = Recent::default();
         let g = Guid::new(1);
         r.note(start, &msg(CMSG_SET_SELECTION { target: g }));

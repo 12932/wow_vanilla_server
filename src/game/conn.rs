@@ -1574,7 +1574,7 @@ pub(crate) async fn run_reader<R: AsyncRead + Unpin + Send>(
     loop {
         // Closed (over budget, taken over, its map gone), the connection
         // ends now, its socket with it: not at the client's next packet.
-        let read_one = tokio::time::timeout(idle, read_packet(&mut read, &mut decrypter));
+        let read_one = crate::clock::timeout(idle, read_packet(&mut read, &mut decrypter));
         let got = tokio::select! {
             biased;
             () = outbound.closed() => break,
@@ -1621,7 +1621,7 @@ pub(crate) async fn run_reader<R: AsyncRead + Unpin + Send>(
         };
         PACKETS_IN.fetch_add(1, Ordering::Relaxed);
         if let ClientOpcodeMessage::CMSG_PING(ping) = &msg {
-            if !pings.allow(Instant::now()) && !outbound.is_gm() {
+            if !pings.allow(crate::clock::now()) && !outbound.is_gm() {
                 warn!("a client pings too fast; disconnecting it");
                 break;
             }
@@ -1893,13 +1893,13 @@ struct BadPacketLimit {
 impl BadPacketLimit {
     fn new() -> Self {
         Self {
-            window_start: Instant::now(),
+            window_start: crate::clock::now(),
             count: 0,
         }
     }
 
     fn exceeded(&mut self) -> bool {
-        let now = Instant::now();
+        let now = crate::clock::now();
         if now.duration_since(self.window_start) > BAD_PACKET_WINDOW {
             self.window_start = now;
             self.count = 0;
@@ -2293,8 +2293,8 @@ mod tests {
     /// Waits a little for `f`, polling: what the feed's waker does, it
     /// does on a thread of its own.
     fn soon(mut f: impl FnMut() -> bool) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline {
+        let deadline = crate::clock::now() + Duration::from_secs(5);
+        while crate::clock::now() < deadline {
             if f() {
                 return true;
             }
@@ -2528,7 +2528,7 @@ mod tests {
     /// one in time starts the count again; 0 never disconnects.
     #[test]
     fn pings_too_soon_in_a_row_disconnect_and_one_in_time_forgives() {
-        let start = Instant::now();
+        let start = crate::clock::now();
         let at = |s: u64| start + Duration::from_secs(s);
         let mut steady = PingRate::new(2);
         assert!((0..100).all(|i| steady.allow(at(i * 30))));

@@ -476,7 +476,7 @@ impl Creature {
             views_told: Default::default(),
             evading: false,
             chase_target_at: None,
-            aggro_check_at: Instant::now(),
+            aggro_check_at: crate::clock::now(),
             spawned_at: None,
             hostile_to_players: false,
             loot: None,
@@ -705,7 +705,7 @@ impl Creature {
         }
         if c.movement_type != MOVEMENT_IDLE {
             c.motion = Motion::Idle {
-                until: Some(Instant::now()),
+                until: Some(crate::clock::now()),
             };
         }
         for (i, r) in template.resistances.iter().enumerate() {
@@ -1022,7 +1022,7 @@ mod tests {
 
     #[test]
     fn a_walk_is_where_it_should_be_and_its_packet_parses() {
-        let now = Instant::now();
+        let now = crate::clock::now();
         let points = vec![
             Vector3d {
                 x: 0.0,
@@ -1075,7 +1075,7 @@ mod tests {
     /// between them: the search by halves finds the segment the look did.
     #[test]
     fn a_long_walk_is_found_where_a_look_from_its_start_finds_it() {
-        let now = Instant::now();
+        let now = crate::clock::now();
         let mut points: Vec<Vector3d> = (0..300)
             .map(|i| Vector3d {
                 x: i as f32 * 7.0,
@@ -1123,7 +1123,7 @@ mod tests {
             health_max: 10,
             ..Default::default()
         };
-        let now = Instant::now();
+        let now = crate::clock::now();
         let mut c = Creature::new(
             guid::unit(5, 1),
             &t,

@@ -115,7 +115,7 @@ impl Default for Sampler {
             events: 0,
             events_us: 0,
             visibility_waiting: 0,
-            due: Instant::now() + Duration::from_secs(1),
+            due: crate::clock::now() + Duration::from_secs(1),
         }
     }
 }
@@ -192,15 +192,15 @@ pub fn start(realm: &Arc<Realm>) {
 }
 
 async fn write(realm: Arc<Realm>, mut out: std::io::BufWriter<std::fs::File>) {
-    let started = Instant::now();
-    let mut ticker = tokio::time::interval(Duration::from_secs(1));
+    let started = crate::clock::now();
+    let mut ticker = crate::clock::interval(Duration::from_secs(1));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         ticker.tick().await;
         let maps = std::mem::take(&mut *SAMPLES.lock());
         let line = serde_json::json!({
-            "t": started.elapsed().as_secs_f64(),
-            "unix": std::time::SystemTime::now()
+            "t": crate::clock::since(started).as_secs_f64(),
+            "unix": crate::clock::system_now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0.0, |d| d.as_secs_f64()),
             "online": realm.registry.online_count(),

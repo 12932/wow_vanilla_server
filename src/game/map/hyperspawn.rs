@@ -554,7 +554,7 @@ mod tests {
 
     #[test]
     fn a_pocket_decays_over_its_window() {
-        let now = Instant::now();
+        let now = crate::clock::now();
         let mut p = Pocket::default();
         for _ in 0..10 {
             p.add(now, 120.0);

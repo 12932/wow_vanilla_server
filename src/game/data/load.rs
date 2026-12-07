@@ -1,7 +1,7 @@
 //! Loading the game data from `vmangos.sqlite` and `dbc.sqlite`.
 
 use std::path::Path;
-use std::time::Instant;
+
 
 use ahash::{AHashMap, AHashSet};
 use rusqlite::types::{Value, ValueRef};
@@ -265,7 +265,7 @@ pub fn real_data() -> Option<&'static GameData> {
 /// Load the game data from `dir`, which holds `vmangos.sqlite` and
 /// `dbc.sqlite`. A missing database gives the empty world, with a warning.
 pub fn load(dir: &Path) -> GameData {
-    let started = Instant::now();
+    let started = crate::clock::now();
     let _z = crate::zone!("load");
     let mut data = GameData::empty();
     let dbc = open(&dir.join("dbc.sqlite"));
@@ -351,7 +351,7 @@ pub fn load(dir: &Path) -> GameData {
         data.items.len(),
         data.spells.spells.len(),
         data.areas.len(),
-        started.elapsed().as_secs_f32()
+        crate::clock::since(started).as_secs_f32()
     );
     data
 }

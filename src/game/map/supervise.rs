@@ -136,7 +136,7 @@ impl Map {
             update_panicked(self, name, &e);
         }
         if let Some(at) = timed {
-            crate::game::stats::step_done(name, at.elapsed());
+            crate::game::stats::step_done(name, crate::clock::since(at));
         }
         #[cfg(all(feature = "world-bench", unix))]
         if let Some(cpu) = probe {

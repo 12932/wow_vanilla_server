@@ -295,7 +295,7 @@ pub fn set_level(p: &mut Player, data: &crate::game::data::GameData, level: u8) 
     // The time played so far is the old level's; the new one's starts now
     // (Thistle Tea's `PlayedTime.level_changed`), if it is a new one.
     if changed {
-        p.count_played(Instant::now());
+        p.count_played(crate::clock::now());
         p.row.played_level = 0;
     }
     let max_health = p.fields.get_u32(UNIT_FIELD_MAXHEALTH);

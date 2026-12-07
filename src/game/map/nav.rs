@@ -244,7 +244,7 @@ impl Nav {
                     name: name.to_owned(),
                     tiles: AHashMap::new(),
                     background: None,
-                    now: Instant::now(),
+                    now: crate::clock::now(),
                     heights: Vec::new(),
                     found: Vec::new(),
                     grounded: Vec::new(),
@@ -381,9 +381,9 @@ impl Nav {
         };
         b.arrived
             .extend(std::iter::from_fn(|| b.rx.try_recv().ok()));
-        let started = Instant::now();
+        let started = crate::clock::now();
         let mut n = 0;
-        while n == 0 || started.elapsed() < TAKE_BUDGET {
+        while n == 0 || crate::clock::since(started) < TAKE_BUDGET {
             let Some((t, file)) = self.background.as_mut().and_then(|b| b.arrived.pop_front())
             else {
                 break;
@@ -420,7 +420,7 @@ impl Nav {
             .filter(|(_, t)| t.state == State::In && now.saturating_duration_since(t.used) > idle)
             .map(|(k, _)| *k)
             .collect();
-        let started = Instant::now();
+        let started = crate::clock::now();
         let mut n = 0;
         while let Some((x, y)) = idle.pop() {
             let held = {
@@ -432,7 +432,7 @@ impl Nav {
             }
             self.tiles.remove(&(x, y));
             n += 1;
-            if started.elapsed() >= budget {
+            if crate::clock::since(started) >= budget {
                 break;
             }
         }
@@ -806,11 +806,11 @@ mod tests {
         for &t in &tiles {
             off.want(t);
         }
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = crate::clock::now() + Duration::from_secs(60);
         while off.tiles_in() < tiles.len() {
-            assert!(Instant::now() < deadline, "the tiles within 60 s");
+            assert!(crate::clock::now() < deadline, "the tiles within 60 s");
             std::thread::sleep(Duration::from_millis(10));
-            off.receive(Instant::now());
+            off.receive(crate::clock::now());
         }
         const N: usize = 300;
         let (mut heights, mut holes) = (0, 0);
@@ -887,26 +887,26 @@ mod tests {
                 for y in cy - 1..=cy + 1 {
                     if (x, y) != (cx, cy) && nav.map.has_adt(x, y) {
                         let cell = read(&nav.dir, &nav.name, (x, y)).map(PreparedCell::new);
-                        let t = Instant::now();
+                        let t = crate::clock::now();
                         nav.take((x, y), cell);
                         take_near.push(ms(t.elapsed()));
                     }
                 }
             }
-            let t = Instant::now();
+            let t = crate::clock::now();
             let cell = read(&nav.dir, &nav.name, (cx, cy)).map(PreparedCell::new);
             prepare.push(ms(t.elapsed()));
-            let t = Instant::now();
+            let t = crate::clock::now();
             nav.take((cx, cy), cell);
             take.push(ms(t.elapsed()));
             navs.push(nav);
         }
         let held = rss() - before;
         for ((_, (cx, cy)), nav) in busy.iter().zip(&mut navs) {
-            let t = Instant::now();
+            let t = crate::clock::now();
             let cell = nav.map.take_adt(*cx, *cy);
             unload.push(ms(t.elapsed()));
-            let t = Instant::now();
+            let t = crate::clock::now();
             drop(cell);
             free.push(ms(t.elapsed()));
         }

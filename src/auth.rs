@@ -76,7 +76,7 @@ impl<V> UserCacheInner<V> {
     pub fn with_policy(idle_ttl: Duration, prune_interval: Duration) -> Self {
         Self {
             entries: AHashMap::new(),
-            last_pruned: Instant::now(),
+            last_pruned: crate::clock::now(),
             idle_ttl,
             prune_interval,
         }
@@ -84,19 +84,19 @@ impl<V> UserCacheInner<V> {
 
     pub fn get(&mut self, name: &str) -> Option<&V> {
         let (last_seen, v) = self.entries.get_mut(name)?;
-        *last_seen = Instant::now();
+        *last_seen = crate::clock::now();
         Some(v)
     }
 
     pub fn get_mut(&mut self, name: &str) -> Option<&mut V> {
         let (last_seen, v) = self.entries.get_mut(name)?;
-        *last_seen = Instant::now();
+        *last_seen = crate::clock::now();
         Some(v)
     }
 
     pub fn insert(&mut self, name: String, v: V) {
         self.maybe_prune();
-        self.entries.insert(name, (Instant::now(), v));
+        self.entries.insert(name, (crate::clock::now(), v));
     }
 
     /// Number of cached entries — for tests and observability.
@@ -106,7 +106,7 @@ impl<V> UserCacheInner<V> {
     }
 
     fn maybe_prune(&mut self) {
-        let now = Instant::now();
+        let now = crate::clock::now();
         if now.duration_since(self.last_pruned) < self.prune_interval {
             return;
         }
@@ -201,7 +201,7 @@ pub async fn auth(users: UserCache) {
             Ok(l) => break l,
             Err(e) => {
                 tracing::error!("auth: can't listen on {address} ({e}); trying again in 5 s");
-                tokio::time::sleep(Duration::from_secs(5)).await;
+                crate::clock::sleep(Duration::from_secs(5)).await;
             }
         }
     };
@@ -216,7 +216,7 @@ pub async fn auth(users: UserCache) {
             Ok(s) => s,
             Err(e) => {
                 warn!("auth accept failed: {e}; retrying");
-                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                crate::clock::sleep(std::time::Duration::from_millis(100)).await;
                 continue;
             }
         };

@@ -484,12 +484,12 @@ mod tests {
     }
 
     fn camp() -> Camp {
-        Camp::new(Kind::GhostSkeleton, Instant::now())
+        Camp::new(Kind::GhostSkeleton, crate::clock::now())
     }
 
     #[test]
     fn it_calls_the_nearest_free_finders_and_rests_them_and_skips_those_resting() {
-        let now = Instant::now();
+        let now = crate::clock::now();
         let mut c = camp();
         let rest = Duration::from_millis(150_000);
         let called = c.call(

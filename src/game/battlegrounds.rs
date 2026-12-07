@@ -372,7 +372,7 @@ pub fn min_players(realm: &Realm, bg: u32) -> u32 {
 /// slots: queued, invited or in a match (mangos's
 /// `HandleBattlefieldStatusOpcode`); none, in none.
 pub fn send_status(realm: &Realm, me: &Online) {
-    let now = Instant::now();
+    let now = crate::clock::now();
     let frames = {
         let bgs = realm.social.battlegrounds.lock();
         let mut frames = Vec::new();
@@ -505,7 +505,7 @@ pub fn join_all(realm: &Realm, who: &[Entrant], bg: u32, instance: u32) -> Resul
     if who.len() > max as usize {
         return Err(Refused::GroupTooLarge);
     }
-    let now = Instant::now();
+    let now = crate::clock::now();
     let direct = {
         let mut bgs = realm.social.battlegrounds.lock();
         taken(&bgs)?;
@@ -634,7 +634,7 @@ pub fn fill(realm: &Realm, bg: u32, bracket: u8) {
                 for q in take(queue, team, room) {
                     m.invited.insert(
                         q.guid,
-                        (team, Instant::now() + realm.config().bg_invite_for),
+                        (team, crate::clock::now() + realm.config().bg_invite_for),
                     );
                     invites.push((q.guid, m.bg, m.id));
                 }
@@ -650,7 +650,7 @@ pub fn fill(realm: &Realm, bg: u32, bracket: u8) {
                 invited: AHashMap::new(),
                 members: AHashMap::new(),
                 offline: AHashMap::new(),
-                started: Instant::now(),
+                started: crate::clock::now(),
                 ended: false,
                 began: None,
                 ended_at: None,
@@ -659,7 +659,7 @@ pub fn fill(realm: &Realm, bg: u32, bracket: u8) {
                 for q in take(queue, team, max as usize) {
                     m.invited.insert(
                         q.guid,
-                        (team, Instant::now() + realm.config().bg_invite_for),
+                        (team, crate::clock::now() + realm.config().bg_invite_for),
                     );
                     invites.push((q.guid, bg, id));
                 }
@@ -741,7 +741,7 @@ pub fn port(map: &mut Map, g: Guid, map_id: u32, enter: bool) {
         let inside = bgs
             .matches
             .get(&key.instance)
-            .map(|m| m.in_progress_frame(slot, Instant::now(), realm.config().bg_auto_leave));
+            .map(|m| m.in_progress_frame(slot, crate::clock::now(), realm.config().bg_auto_leave));
         // Out of the match they're in, for this one.
         if enter
             && let Some(old) = bgs
@@ -931,7 +931,7 @@ pub fn ended(realm: &Realm, key: MapKey) {
             return;
         };
         m.ended = true;
-        m.ended_at = Some(Instant::now());
+        m.ended_at = Some(crate::clock::now());
         let bg = m.bg;
         let invited: Vec<Guid> = m.invited.drain().map(|(g, _)| g).collect();
         for g in invited {
@@ -952,7 +952,7 @@ pub fn began(realm: &Realm, key: MapKey) {
         .matches
         .get_mut(&key.instance)
     {
-        m.began = Some(Instant::now());
+        m.began = Some(crate::clock::now());
     }
 }
 
@@ -964,7 +964,7 @@ pub fn status_to_members(realm: &Realm, key: MapKey) {
         let Some(m) = bgs.matches.get(&key.instance) else {
             return;
         };
-        let now = Instant::now();
+        let now = crate::clock::now();
         m.members
             .keys()
             .map(|g| {
@@ -1018,7 +1018,7 @@ pub fn logged_out(realm: &Realm, g: Guid) {
         }
         for m in bgs.matches.values_mut() {
             if m.members.contains_key(&g) {
-                m.offline.insert(g, Instant::now() + OFFLINE_FOR);
+                m.offline.insert(g, crate::clock::now() + OFFLINE_FOR);
             } else if m.invited.remove(&g).is_some() {
                 refill.push((m.bg, m.bracket));
                 freed.push(m.bg);
@@ -1087,7 +1087,7 @@ pub fn logged_in(map: &mut Map, g: Guid) {
 /// are out of the match, deserters if it is still on (mangos's
 /// `BattleGround::Update`, `m_offlineQueue`).
 pub fn sweep(realm: &Realm) {
-    let now = Instant::now();
+    let now = crate::clock::now();
     // Invitations lapsed: who, the battleground, its bracket, the slot.
     let mut lapsed: Vec<(Guid, u32, u8, u32)> = Vec::new();
     // Members gone too long, and whether they deserted a match still on.
