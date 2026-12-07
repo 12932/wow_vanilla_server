@@ -34,11 +34,27 @@ struct Clock {
 static CLOCK: OnceLock<Clock> = OnceLock::new();
 
 fn clock() -> &'static Clock {
-    CLOCK.get_or_init(|| Clock {
-        speed: parse(std::env::var(SPEED_VAR).ok().as_deref()),
-        real: Instant::now(),
-        system: SystemTime::now(),
+    CLOCK.get_or_init(|| {
+        fine_timer();
+        Clock {
+            speed: parse(std::env::var(SPEED_VAR).ok().as_deref()),
+            real: Instant::now(),
+            system: SystemTime::now(),
+        }
     })
+}
+
+/// Windows' timers tick every 15.6 ms unless a process asks for finer:
+/// the world's 50 ms update came 16 times a second, not 20, and at a speed
+/// of 10 (an update every 5 real ms) 7. The process holds 1 ms for its
+/// life, as a game client does (the tests' harness asks the same).
+fn fine_timer() {
+    #[cfg(windows)]
+    // SAFETY: timeBeginPeriod takes a plain integer; the period is held
+    // for the life of the process.
+    unsafe {
+        windows_sys::Win32::Media::timeBeginPeriod(1);
+    }
 }
 
 /// The speed `value` says: 1 if none, or not a number of 1 to
