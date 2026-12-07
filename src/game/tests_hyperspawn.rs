@@ -141,9 +141,18 @@ fn data() -> GameData {
     d
 }
 
+/// The tests of the kill rate's curve, by one player: the crowd's cap
+/// ([`hyperspawn::crowd_cap`]) left out of their way.
 fn realm() -> Arc<Realm> {
+    let mut cfg = harness::test_config();
+    cfg.hyperspawn.crowd_quiet = 0.0;
+    cfg.hyperspawn.crowd_gain = 100_000.0;
+    realm_with(cfg)
+}
+
+fn realm_with(cfg: crate::game::RealmConfig) -> Arc<Realm> {
     let (store, startup) = crate::game::store::Store::open(":memory:").unwrap();
-    Realm::new(harness::test_config(), store, startup, data(), None)
+    Realm::new(cfg, store, startup, data(), None)
 }
 
 /// A realm, a player at the start (the killer), and its map.
@@ -229,6 +238,42 @@ async fn a_quiet_pocket_respawns_at_its_normal_time() {
         .await
         .unwrap();
     assert_eq!(times, vec![FIVE_MINUTES; 3]);
+}
+
+/// The crowd's cap, at its defaults: one player clearing the pocket as
+/// fast as it comes back is no crowd, its respawns their normal time
+/// however fast it kills (the kill rate fed on its own hastened respawns:
+/// a few players at the Defias' camps kept them at the floor); ten players
+/// about its eight kobolds (1.25 a spawn) are, the factor capped at 6.
+#[tokio::test]
+async fn a_few_players_killing_fast_are_no_crowd() {
+    let realm = realm_with(harness::test_config());
+    let mut a = Client::connect(&realm, "A");
+    let g = a.enter("Alice", Race::Human, Class::Warrior).await;
+    a.sees(guid::unit(KOBOLD, 1)).await;
+    let map = realm.maps.get(&realm, MapKey::world(0));
+    let alone = map
+        .query(move |m| {
+            place_in(m, NORTHSHIRE);
+            rounds(m, g, NORTHSHIRE, 10)
+        })
+        .await
+        .unwrap();
+    assert!(alone.iter().all(|t| *t == FIVE_MINUTES), "{alone:?}");
+    let mut others = Vec::new();
+    for k in 0..9 {
+        let mut c = Client::connect(&realm, &format!("B{k}"));
+        c.enter(&format!("Bob{}", (b'a' + k) as char), Race::Human, Class::Warrior).await;
+        others.push(c);
+    }
+    let crowded = map
+        .query(move |m| {
+            bring_back(m, NORTHSHIRE);
+            rounds(m, g, NORTHSHIRE, 10)
+        })
+        .await
+        .unwrap();
+    assert_eq!(*crowded.last().unwrap(), Duration::from_secs(50), "{crowded:?}");
 }
 
 #[tokio::test]
@@ -635,6 +680,9 @@ async fn northshires_kobolds_killed_fast_come_back_fast() {
         return;
     }
     let mut cfg = harness::test_config();
+    // One player's kills: the crowd's cap out of the way.
+    cfg.hyperspawn.crowd_quiet = 0.0;
+    cfg.hyperspawn.crowd_gain = 100_000.0;
     cfg.nav_dir = Some(crate::game::harness::real_data("nav"));
     cfg.terrain_dir = Some(crate::game::harness::real_data("terrain"));
     let (store, startup) = crate::game::store::Store::open(":memory:").unwrap();
