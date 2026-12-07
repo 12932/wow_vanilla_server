@@ -1196,6 +1196,19 @@ quiet_rate = 0.3
 # Default 80.0. Range 0 to 100000, clamped. Changes at a reload.
 gain = 80.0
 
+# Living players about a pocket (it and the eight around it) a
+# spawn of theirs at or under which a respawn is its normal one,
+# however fast they kill: a few players at a camp clearing it as
+# it comes back aren't a crowd (the kill rate alone fed on its
+# own hastened respawns).
+# Default 1.0. Range 0 to 1000, clamped. Changes at a reload.
+crowd_quiet = 1.0
+
+# The most the factor may be for each player a spawn about the
+# pocket over `crowd_quiet` (the kill rate's factor capped by it).
+# Default 20.0. Range 0 to 100000, clamped. Changes at a reload.
+crowd_gain = 20.0
+
 # The side of a pocket, in yards (the map's grid cell is 50).
 # Default 50.0. Range 5 to 533, clamped. Changes at a reload.
 pocket_yards = 50.0

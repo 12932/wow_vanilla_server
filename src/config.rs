@@ -1048,6 +1048,15 @@ settings! {
         /// What the factor rises by for each kill a minute per spawn over
         /// `quiet_rate`.
         gain: f32 = 80.0, Clamp(0.0, 100_000.0), Live, "";
+        /// Living players about a pocket (it and the eight around it) a
+        /// spawn of theirs at or under which a respawn is its normal one,
+        /// however fast they kill: a few players at a camp clearing it as
+        /// it comes back aren't a crowd (the kill rate alone fed on its
+        /// own hastened respawns).
+        crowd_quiet: f32 = 1.0, Clamp(0.0, 1000.0), Live, "";
+        /// The most the factor may be for each player a spawn about the
+        /// pocket over `crowd_quiet` (the kill rate's factor capped by it).
+        crowd_gain: f32 = 20.0, Clamp(0.0, 100_000.0), Live, "";
         /// The side of a pocket, in yards (the map's grid cell is 50).
         pocket_yards: f32 = 50.0, Clamp(5.0, 533.0), Live, "";
         /// Quest objects (the chests and plants a quest has gathered, and

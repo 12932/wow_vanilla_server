@@ -18,6 +18,13 @@
 //! dead, no scan). A creature due back while its corpse lies there comes
 //! back beside it, a new creature (`ai::update_dead`).
 //!
+//! The kill rate alone feeds on itself: a few players clearing a camp as
+//! it comes back kill faster the faster it comes back. So the factor is
+//! capped by the crowd: the living players about the pocket (it and the
+//! eight around it) a spawn there. At or under `crowd_quiet`, no faster
+//! respawn however fast they kill; over it, at most `crowd_gain` more for
+//! each player a spawn over.
+//!
 //! A hastened creature's corpse holds its respawn back while it has loot
 //! or a skin on it, for `loot_wait_secs` at most: a two-second respawn
 //! mustn't take a kill's loot from under its looter (wvs respawns a
@@ -33,6 +40,7 @@ use crate::config::HyperspawnConfig;
 use crate::game::data::{CreatureTemplate, GameData, GameObjectTemplate};
 use crate::game::fields::{UNIT_DYNAMIC_FLAGS, UNIT_FIELD_FLAGS};
 use crate::game::map::Map;
+use crate::game::map::death::Death;
 use crate::game::map::gameobject::GameObject;
 
 /// A pocket's square on its map.
@@ -134,6 +142,48 @@ pub fn factor(per_spawn: f64, cfg: &HyperspawnConfig) -> f32 {
 }
 
 /// `base` divided by `factor`, no less than the floor, no more than itself.
+/// The most the factor may be for `per_spawn` living players a spawn about
+/// a pocket ([`crowd`]).
+pub fn crowd_cap(per_spawn: f64, cfg: &HyperspawnConfig) -> f32 {
+    let over = (per_spawn - f64::from(cfg.crowd_quiet)).max(0.0);
+    (1.0 + over * f64::from(cfg.crowd_gain)).min(f64::from(cfg.max_factor.max(1.0))) as f32
+}
+
+/// The living players about pocket `key` (it and the eight around it) a
+/// spawn there (`counts`, the census's of their kind).
+fn crowd(map: &Map, key: PocketKey, yards: f32, counts: &AHashMap<PocketKey, u32>) -> f64 {
+    let near = |k: PocketKey| (k.0 - key.0).abs() <= 1 && (k.1 - key.1).abs() <= 1;
+    let players = map
+        .players
+        .values()
+        .filter(|p| p.death == Death::Alive)
+        .filter(|p| {
+            let at = p.position();
+            near(pocket_of(at.x, at.y, yards))
+        })
+        .count();
+    let mut spawns = 0;
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            spawns += counts.get(&(key.0 + dx, key.1 + dy)).copied().unwrap_or(0);
+        }
+    }
+    players as f64 / f64::from(spawns.max(1))
+}
+
+/// Pocket `key`'s factor: its kill rate's ([`factor`]), capped by its
+/// crowd's ([`crowd_cap`]).
+fn pocket_factor(
+    map: &Map,
+    key: PocketKey,
+    per_minute: f64,
+    counts: &AHashMap<PocketKey, u32>,
+    h: &HyperspawnConfig,
+) -> f32 {
+    let spawns = counts.get(&key).copied().unwrap_or(0).max(1);
+    factor(per_minute / f64::from(spawns), h).min(crowd_cap(crowd(map, key, h.pocket_yards, counts), h))
+}
+
 pub fn hastened(base: Duration, factor: f32, cfg: &HyperspawnConfig) -> Duration {
     let floor = Duration::from_secs_f32(cfg.floor_secs.max(0.0));
     base.div_f32(factor.max(1.0)).max(floor).min(base)
@@ -287,11 +337,12 @@ pub fn creature_died(
     if census.named.contains(&entry) {
         return (base, corpse);
     }
-    let spawns = census.creatures.get(&key).copied().unwrap_or(0).max(1);
+    let counts = census.creatures.clone();
     let (now, window) = (map.now, h.window_secs.max(1) as f64);
     let pocket = map.hyperspawn.creatures.entry(key).or_default();
     pocket.add(now, window);
-    let f = factor(pocket.per_minute(now, window) / f64::from(spawns), h);
+    let per_minute = pocket.per_minute(now, window);
+    let f = pocket_factor(map, key, per_minute, &counts, h);
     let wait = Duration::from_secs(h.loot_wait_secs);
     hasten_waiting(map, key, f, h, wait);
     map.hyperspawn.waiting.entry(key).or_default().push(Waiting {
@@ -422,16 +473,12 @@ pub fn object_used(map: &mut Map, spot: Spot, base: Duration) -> Duration {
         return base;
     }
     let key = pocket_of(spot.at.x, spot.at.y, h.pocket_yards);
-    let spawns = census(map, h.pocket_yards)
-        .objects
-        .get(&key)
-        .copied()
-        .unwrap_or(0)
-        .max(1);
+    let counts = census(map, h.pocket_yards).objects.clone();
     let (now, window) = (map.now, h.window_secs.max(1) as f64);
     let pocket = map.hyperspawn.objects.entry(key).or_default();
     pocket.add(now, window);
-    let f = factor(pocket.per_minute(now, window) / f64::from(spawns), h);
+    let per_minute = pocket.per_minute(now, window);
+    let f = pocket_factor(map, key, per_minute, &counts, h);
     hastened(base, f, h)
 }
 
@@ -440,6 +487,8 @@ pub fn object_used(map: &mut Map, spot: Spot, base: Duration) -> Duration {
 pub struct Reading {
     pub spawns: u32,
     pub per_minute: f64,
+    /// Living players about the pocket a spawn there ([`crowd`]).
+    pub crowd: f64,
     pub factor: f32,
 }
 
@@ -449,23 +498,21 @@ pub fn reading(map: &mut Map, at: Vector3d) -> (PocketKey, Reading, Reading) {
     let h = &cfg.hyperspawn;
     let key = pocket_of(at.x, at.y, h.pocket_yards);
     let census = census(map, h.pocket_yards);
-    let counts = (
-        census.creatures.get(&key).copied().unwrap_or(0),
-        census.objects.get(&key).copied().unwrap_or(0),
-    );
+    let (creatures, objects) = (census.creatures.clone(), census.objects.clone());
     let (now, window) = (map.now, h.window_secs.max(1) as f64);
-    let read = |p: Option<&Pocket>, spawns: u32| {
+    let read = |p: Option<&Pocket>, counts: &AHashMap<PocketKey, u32>| {
         let per_minute = p.map_or(0.0, |p| p.per_minute(now, window));
         Reading {
-            spawns,
+            spawns: counts.get(&key).copied().unwrap_or(0),
             per_minute,
-            factor: factor(per_minute / f64::from(spawns.max(1)), h),
+            crowd: crowd(map, key, h.pocket_yards, counts),
+            factor: pocket_factor(map, key, per_minute, counts, h),
         }
     };
     (
         key,
-        read(map.hyperspawn.creatures.get(&key), counts.0),
-        read(map.hyperspawn.objects.get(&key), counts.1),
+        read(map.hyperspawn.creatures.get(&key), &creatures),
+        read(map.hyperspawn.objects.get(&key), &objects),
     )
 }
 
@@ -494,14 +541,15 @@ pub fn report(map: &mut Map, g: Guid) -> Option<String> {
     let five = |r: &Reading| hastened(Duration::from_secs(300), r.factor, h).as_secs_f32();
     Some(format!(
         "Area {area} ({name}): {state}. Pocket ({}, {}) of {:.0} yards: creatures {} spawns, \
-         {:.1} kills a minute ({:.2} a spawn), factor {:.1}, a 5-minute respawn in {:.1} s; \
-         quest objects {} spawns, {:.1} uses a minute, factor {:.1}{}.",
+         {:.1} kills a minute ({:.2} a spawn), {:.2} players a spawn about, factor {:.1}, \
+         a 5-minute respawn in {:.1} s; quest objects {} spawns, {:.1} uses a minute, factor {:.1}{}.",
         key.0,
         key.1,
         h.pocket_yards,
         c.spawns,
         c.per_minute,
         c.per_minute / f64::from(c.spawns.max(1)),
+        c.crowd,
         c.factor,
         five(&c),
         o.spawns,
@@ -521,10 +569,7 @@ pub fn hot_pockets(map: &Map) -> usize {
     let hot = |pockets: &AHashMap<PocketKey, Pocket>, counts: &AHashMap<PocketKey, u32>| {
         pockets
             .iter()
-            .filter(|(k, p)| {
-                let spawns = counts.get(k).copied().unwrap_or(0).max(1);
-                factor(p.per_minute(now, window) / f64::from(spawns), h) >= HOT
-            })
+            .filter(|(k, p)| pocket_factor(map, **k, p.per_minute(now, window), counts, h) >= HOT)
             .count()
     };
     hot(&map.hyperspawn.creatures, &census.creatures)
