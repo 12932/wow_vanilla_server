@@ -2577,7 +2577,7 @@ dependencies = [
 
 [[package]]
 name = "wow_vanilla_server"
-version = "0.1.148"
+version = "0.1.149"
 dependencies = [
  "ahash",
  "arc-swap",

@@ -121,7 +121,10 @@ impl Map {
         #[cfg(all(feature = "world-bench", unix))]
         let probe = super::bench_probe::enabled().then(super::bench_probe::thread_cpu);
         let _z = crate::tracy::Zone::named("update step", name);
-        let timed = crate::game::stats::on().then(std::time::Instant::now);
+        // The world's clock, as `since` reads it: the machine's own here,
+        // against the world's there, was a step's time out by the whole
+        // run's at any speed but 1.
+        let timed = crate::game::stats::on().then(crate::clock::now);
         let result = catch(|| {
             #[cfg(test)]
             if self.faults.any() {
