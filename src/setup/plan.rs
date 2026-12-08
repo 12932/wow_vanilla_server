@@ -347,15 +347,33 @@ pub fn build(
     Ok(built)
 }
 
-/// The bytes of the files under `dir`.
+/// The bytes of the files under `dir`. A symlink in it is neither followed
+/// nor counted (`dir` itself may be one, to a folder); what isn't there or
+/// can't be read counts for nothing.
 pub fn dir_size(dir: &Path) -> u64 {
-    walkdir::WalkDir::new(dir)
-        .into_iter()
-        .filter_map(Result::ok)
-        .filter_map(|e| e.metadata().ok())
-        .filter(|m| m.is_file())
-        .map(|m| m.len())
-        .sum()
+    // `dir` a file: its own bytes.
+    if let Ok(m) = std::fs::symlink_metadata(dir)
+        && m.is_file()
+    {
+        return m.len();
+    }
+    let mut bytes = 0;
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(d) = dirs.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        // An entry's type and metadata are its own, not those of what a
+        // symlink names.
+        for e in entries.filter_map(Result::ok) {
+            match e.file_type() {
+                Ok(t) if t.is_dir() => dirs.push(e.path()),
+                Ok(t) if t.is_file() => bytes += e.metadata().map_or(0, |m| m.len()),
+                _ => {}
+            }
+        }
+    }
+    bytes
 }
 
 /// Whether the server would find a navmesh in `dir`: one current map.
@@ -605,5 +623,41 @@ mod tests {
         let weight = |s: Stage<'_>| stages.iter().find(|(x, _)| *x == s).unwrap().1;
         assert!(weight(Stage::Navmesh("Kalimdor")) > weight(Stage::Navmesh("Azeroth")));
         assert!(weight(Stage::Navmesh("Azeroth")) > weight(Stage::Terrain("Azeroth")));
+    }
+
+    #[test]
+    fn a_folders_size_is_its_files_and_no_symlinks() {
+        let t = Temp::new("plan-size");
+        let dir = t.0.join("nav");
+        std::fs::create_dir_all(dir.join("Azeroth/tiles")).unwrap();
+        std::fs::create_dir_all(dir.join("empty")).unwrap();
+        std::fs::write(dir.join("a.bin"), [0; 10]).unwrap();
+        std::fs::write(dir.join("Azeroth/b.bin"), [0; 200]).unwrap();
+        std::fs::write(dir.join("Azeroth/tiles/c.bin"), [0; 3000]).unwrap();
+        std::fs::write(dir.join("Azeroth/tiles/none.bin"), []).unwrap();
+        assert_eq!(dir_size(&dir), 3210);
+        // A folder that isn't there has nothing; a file is its own size.
+        assert_eq!(dir_size(&t.0.join("missing")), 0);
+        assert_eq!(dir_size(&dir.join("Azeroth/b.bin")), 200);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            // Neither a symlink's file nor its folder is counted, in the
+            // folder or outside it, nor one to nothing, nor one to itself.
+            let outside = t.0.join("outside");
+            std::fs::create_dir_all(&outside).unwrap();
+            std::fs::write(outside.join("d.bin"), [0; 40000]).unwrap();
+            symlink(outside.join("d.bin"), dir.join("file-link")).unwrap();
+            symlink(&outside, dir.join("Azeroth/folder-link")).unwrap();
+            symlink(dir.join("a.bin"), dir.join("Azeroth/inside-link")).unwrap();
+            symlink(t.0.join("missing"), dir.join("dangling")).unwrap();
+            symlink(&dir, dir.join("Azeroth/tiles/loop")).unwrap();
+            assert_eq!(dir_size(&dir), 3210);
+            // `dir` itself a symlink to a folder is that folder; to a file,
+            // nothing.
+            symlink(&dir, t.0.join("nav-link")).unwrap();
+            assert_eq!(dir_size(&t.0.join("nav-link")), 3210);
+            assert_eq!(dir_size(&dir.join("file-link")), 0);
+        }
     }
 }

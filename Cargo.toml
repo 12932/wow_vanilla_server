@@ -11,6 +11,8 @@ default-run = "wow_vanilla_server"
 default = ["tracy"]
 # The whole world awake (`wvs-world-bench`, docs/PERFORMANCE.md): the
 # benchmark's binary, and the maps' probe it reads (`map/bench_probe.rs`).
+# Linux only (the probe's per-thread CPU time): elsewhere it is one
+# `compile_error!`.
 world-bench = []
 # Tracy, the frame profiler: with `WOW_TRACY=1` the server's maps, packets and
 # store show in Tracy's profiler, and without it they cost a flag's load
@@ -24,7 +26,6 @@ tokio = { version = "1.54.1", features = [
     "sync",
     "time",
     "io-util",
-    "io-std",
     "macros",
     "rt-multi-thread",
     "signal",
@@ -37,17 +38,20 @@ wow_items = { git = "https://github.com/12932/wow_messages", rev = "361d2ed82f35
 # this wow_srp's header halves, so another would be a second, unlike copy.
 # 1.12 only: no TBC or Wrath headers (and with them no hmac).
 wow_srp = { git = "https://github.com/gtker/wow_srp.git", rev = "9c5382a2915850efc69f05d7985ab06b3ec13163", default-features = false, features = ["srp-default-math"] }
-walkdir = "2.5.1"
 # Visibility's decisions, worked out across threads (`map/visibility.rs`).
 rayon = "1.12.0"
 
 # The navmesh (rustigator's pathfinding, under its `raw` API): its tiles
 # prepared off the map's thread and handed in (`PreparedCell`, `load_prepared`).
-rustigator-pathfind = { git = "https://github.com/12932/rustigator", rev = "71b06a3d9a1e01759cc10fb16b295f631b122c24" }
-glam = "0.34.3"
+rustigator-pathfind = { git = "https://github.com/12932/rustigator", rev = "5ff80924d6e402577784b09f5ae37f951123da5f" }
+# `Vec3` only, so not glam's default `all-types` (its f64, integer and size
+# types): whether those are built is then rustigator's glam's to say.
+glam = { version = "0.34.3", default-features = false, features = ["std"] }
 # The navmesh and terrain builds, for the data setup.
-rustigator-mapbuild = { git = "https://github.com/12932/rustigator", rev = "71b06a3d9a1e01759cc10fb16b295f631b122c24" }
-tracing = "0.1.44"
+rustigator-mapbuild = { git = "https://github.com/12932/rustigator", rev = "5ff80924d6e402577784b09f5ae37f951123da5f" }
+# No `attributes` (`#[instrument]`): not used. tracing-attributes is built
+# only if rustigator's tracing asks for it.
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 # The log's filter is `Targets` (RUST_LOG's `target=level` lists), not
 # `env-filter`, which would bring regex in.
 tracing-subscriber = "0.3.23"
@@ -72,8 +76,12 @@ tracy-client = { version = "0.19.1", optional = true, default-features = false, 
     "sampling",
     "callstack-inlines",
 ] }
-# 0.30.0 is Tracy v0.14.1's protocol (82). Another release of either is
-# another protocol: change it with the viewer, and docs/PROFILING.md.
+# 0.30.0 is Tracy v0.14.1's protocol (82); 0.31.0 is v0.15.0's (83): change
+# it with the viewer, and docs/PROFILING.md. The pin holds only while
+# Cargo.lock has this one copy, as tracy-client takes any from 0.23 to 0.31
+# and cargo will lock a second, newer one for it, the one that then runs:
+# `cargo tree -d` must not name tracy-client-sys, and
+# `cargo update tracy-client-sys@0.31.0 --precise 0.30.0` puts it right.
 tracy-client-sys = { version = "=0.30.0", optional = true, default-features = false }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 rand = "0.10.4"
@@ -81,9 +89,12 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "display", "serde"] }
 mimalloc = { version = "0.1.52", default-features = false }
 smallvec = "1.16.6"
-parking_lot = "0.13.0"
+# 0.12: nothing else in the build has parking_lot, so this is its one copy.
+parking_lot = "0.12.5"
 flate2 = "1.1.11"
-md-5 = "0.11.0"
+# 0.10, as wow_srp's sha-1 has digest: 0.11 would be a second
+# copy of it and of what it stands on.
+md-5 = "0.10.6"
 serde_json = "1.0.154"
 # The data setup: its questions, its progress bars, and its flags.
 dialoguer = { version = "0.12.0", default-features = false }
@@ -96,7 +107,8 @@ libc = "0.2.191"
 
 # On Windows also the machine's memory and the process's working set, for
 # the memory guard and the stats file (`memory_guard::machine_bytes`,
-# `stats::rss_kb`), which read /proc on Linux.
+# `stats::rss_kb`), which read /proc on Linux, and the process's CPU time
+# (`stats::cpu_time`, `GetProcessTimes`), which is getrusage's on Unix.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101.0", features = [
     "Win32_Foundation",
@@ -124,11 +136,13 @@ path = "src/bin/wvs-world-bench.rs"
 required-features = ["world-bench"]
 
 # The concurrency micro-benchmarks: which channel, which lock, how the live
-# settings are read, on wvs's own patterns (`cargo bench --bench sync`,
-# docs/PERFORMANCE.md). divan's, so not libtest's harness.
-[[bench]]
-name = "sync"
-harness = false
+# settings are read, on wvs's own patterns (`cargo bench -p wvs-sync-bench`,
+# docs/PERFORMANCE.md). A crate of their own, `benches/sync`: the channels
+# and arc-swap they hold up against wvs's own are built for them alone, not
+# for every test. A command here without `-p` or `--workspace` is still the
+# server's alone.
+[workspace]
+members = [".", "benches/sync"]
 
 # Channel chat's fan-out, on the real realm: a line to 100, 1,000 or 5,000
 # members, from 1 map or 8 (`cargo bench --bench chat`, docs/PERFORMANCE.md).
@@ -202,13 +216,9 @@ codegen-units = 1
 # The real world's snapshot for the extended tests (`harness::real_world`).
 ahash = { version = "0.8.16", features = ["serde"] }
 postcard = { version = "1.2.0", default-features = false, features = ["use-std"] }
-# The concurrency micro-benchmarks (`benches/sync.rs`): divan, and the
-# channels and arc-swap they hold up against wvs's own.
+# The benches' harness (chat, visibility, outbound, values), not libtest's:
+# `harness = false` on each.
 divan = "0.1.21"
-kanal = "0.1.1"
-flume = "0.12.0"
-crossbeam-channel = "0.5.17"
-arc-swap = "1.9.5"
 
 # The tests' clock on Windows: `harness::test_config` asks for 1 ms timer
 # resolution (`timeBeginPeriod`), as Windows' default 15.6 ms tick makes the

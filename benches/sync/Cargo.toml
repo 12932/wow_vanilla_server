@@ -1,0 +1,34 @@
+# The concurrency micro-benchmarks: which channel, which lock, how the live
+# settings are read, on wvs's own patterns (`cargo bench -p wvs-sync-bench`,
+# docs/PERFORMANCE.md). A crate of their own in wvs's workspace: the
+# channels and arc-swap they hold up against wvs's own are built for them
+# alone, not for every test. The lock, the profiles and `target/` are the
+# server's.
+[package]
+name = "wvs-sync-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# divan's, so not libtest's harness.
+[[bench]]
+name = "sync"
+path = "sync.rs"
+harness = false
+
+[dependencies]
+# The server's library, as its binaries have it (Tracy in, dormant).
+wow_vanilla_server = { path = "../.." }
+# What the server has, at its versions (the root's Cargo.toml): wow_messages'
+# revision is its own, as another would be a second, unlike copy.
+wow_world_messages = { git = "https://github.com/12932/wow_messages", rev = "361d2ed82f355aa7ad5dacedb4bc9d57aec7ee95", features = ["vanilla"] }
+tokio = { version = "1.54.1", features = ["sync", "time", "macros", "rt-multi-thread"] }
+mimalloc = { version = "0.1.52", default-features = false }
+parking_lot = "0.12.5"
+ahash = "0.8.16"
+# divan, and the channels and arc-swap held up against wvs's own.
+divan = "0.1.21"
+kanal = "0.1.1"
+flume = "0.12.0"
+crossbeam-channel = "0.5.17"
+arc-swap = "1.9.5"
