@@ -213,6 +213,15 @@ the records before it failed to bind the world's port. Now the start takes a loc
 (`characters.sqlite.lock`) and binds the port before anything touches the store, and stops if either is taken; a
 store about to be migrated is copied first (`characters.sqlite.v4.bak`). (`a_second_server_on_a_store_is_refused_at_its_lock`)
 
+**A start that can't go on** logs why at `error` and exits with code 2: a config that doesn't read, a store or its
+lock that can't be had, accounts or data that don't open, a world address that can't be listened on. One of them
+has a code of its own, for whoever starts the server (peon picks other ports on it): a world address already in use
+(`[network] world_address`, `std::io::ErrorKind::AddrInUse`) exits with **98**, and its line has the word
+`addr-in-use`, the same on every OS and in every language where the OS's own text is neither: `can't listen for
+the world on 127.0.0.1:8085: addr-in-use: Address already in use (os error 98)`. The login address in use
+(`[network] auth_address`) doesn't end the server: it is tried again every 5 s, each try's line with the same word.
+(`a_world_port_in_use_is_marked_and_exits_98`, `a_login_port_in_use_is_marked_in_the_log`)
+
 **A hang** (a disk that doesn't answer) stalls every save and read behind it: character screens wait, saves queue
 up. SQLite's busy timeout bounds lock waits at 5 s a statement. Nothing reports a hung store.
 

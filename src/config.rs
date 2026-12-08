@@ -272,20 +272,27 @@ settings! {
     pub struct WorldConfig in "world" {
         /// Seconds between saves of each online character.
         save_interval_secs: u64 = 300, Clamp(10.0, 86_400.0), Live, "PlayerSave.Interval";
-        /// The character store (with the accounts in it).
+        /// The character store (with the accounts in it). A Windows path as
+        /// `data_dir`'s: in single quotes, or with forward slashes.
         characters_db: PathBuf = PathBuf::from("characters.sqlite"), Any, Restart, "";
         /// The directory with `vmangos.sqlite` and `dbc.sqlite`, as Thistle
         /// Tea exports them; `data/db` if unset and there. The server won't
         /// start on data that is missing or doesn't load; without any, the
         /// world is empty, and only for a store with no characters.
+        /// A Windows path goes in single quotes (`'C:\Games\WoW\db'`) or
+        /// with forward slashes (`"C:/Games/WoW/db"`): in double quotes
+        /// TOML reads a backslash as an escape, and the config is refused
+        /// (or, with `\t` and the like, the path is another).
         data_dir: Option<PathBuf> = None, Any, Restart, "DataDir";
         /// A rustigator bake, the directory with `Azeroth.map`; `data/nav`
         /// if unset and there. Without it creatures walk straight lines and
-        /// zones come from the client.
+        /// zones come from the client. A Windows path as `data_dir`'s: in
+        /// single quotes, or with forward slashes.
         nav_dir: Option<PathBuf> = None, Any, Restart, "";
         /// Thistle Tea's terrain tiles (`nix run .#terrain-data`); `data/terrain`
         /// if unset and there. Without them liquids have no kind outside
-        /// WMOs: no deep-sea fatigue, no lava in the open.
+        /// WMOs: no deep-sea fatigue, no lava in the open. A Windows path as
+        /// `data_dir`'s: in single quotes, or with forward slashes.
         terrain_dir: Option<PathBuf> = None, Any, Restart, "";
         /// Seconds a navmesh or terrain tile is kept with no player or
         /// awake creature near it and nothing asking about it; then it is
@@ -1085,7 +1092,8 @@ settings! {
         /// state (a unit's line only once it changed, or a second on).
         every_ms: u64 = 100, Clamp(20.0, 60_000.0), Live, "";
         /// Where the records go: `map<id>-<copy>-<time>.jsonl`, or the
-        /// name `.record on <name>` gives.
+        /// name `.record on <name>` gives. A Windows path as `[world]
+        /// data_dir`'s: in single quotes, or with forward slashes.
         dir: PathBuf = PathBuf::from("record"), Any, Live, "";
     }
 }
@@ -1856,6 +1864,34 @@ mod tests {
         let text = render(&c, "test");
         assert_eq!(parse(&text).unwrap(), c, "{text}");
         assert_eq!(parse(&reference()).unwrap(), ServerConfig::default());
+    }
+
+    /// A Windows path reads in single quotes, with forward slashes, and from
+    /// the environment as it is; in double quotes its backslashes are
+    /// escapes TOML doesn't have, and the config is refused (as the
+    /// reference says by `data_dir`).
+    #[test]
+    fn a_windows_path_reads_in_single_quotes_or_with_forward_slashes() {
+        let c = parse("[world]\ndata_dir = 'C:\\Games\\WoW\\db'\n").unwrap();
+        assert_eq!(c.world.data_dir, Some(PathBuf::from(r"C:\Games\WoW\db")));
+        let c = parse("[world]\ndata_dir = \"C:/Games/WoW/db\"\n").unwrap();
+        assert_eq!(c.world.data_dir, Some(PathBuf::from("C:/Games/WoW/db")));
+        let set = env(&[("WVS__WORLD__DATA_DIR", r"C:\Games\WoW\db")]);
+        let c = resolve("", "t", &set).unwrap().config;
+        assert_eq!(c.world.data_dir, Some(PathBuf::from(r"C:\Games\WoW\db")));
+        let c = parse("[world]\ndata_dir = \"C:\\\\Games\\\\WoW\\\\db\"\n").unwrap();
+        assert_eq!(c.world.data_dir, Some(PathBuf::from(r"C:\Games\WoW\db")));
+        for refused in [r"C:\Games\WoW\db", r"C:\Users\me\wow"] {
+            let text = format!("[world]\ndata_dir = \"{refused}\"\n");
+            assert!(parse(&text).is_err(), "{text}");
+        }
+        // Escapes TOML does have: read, as a path nobody meant.
+        let c = parse("[world]\ndata_dir = \"C:\\temp\\bin\"\n").unwrap();
+        assert_eq!(c.world.data_dir, Some(PathBuf::from("C:\temp\u{8}in")));
+        // The reference's own examples, as it has them.
+        let reference = reference();
+        assert!(reference.contains(r"'C:\Games\WoW\db'"), "single quotes");
+        assert!(reference.contains("\"C:/Games/WoW/db\""), "forward slashes");
     }
 
     /// `config.example.toml` is what the code generates.

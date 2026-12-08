@@ -231,22 +231,60 @@ async fn write(realm: Arc<Realm>, mut out: std::io::BufWriter<std::fs::File>) {
     }
 }
 
-/// The process's user and system time, from `/proc/self/stat`.
-#[cfg(unix)]
+/// The process's user and system time in seconds, since it started; null
+/// in the stats file where [`cpu_time`] has none.
 fn cpu_secs() -> Option<f64> {
-    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
-    let rest = &stat[stat.rfind(')')? + 2..];
-    let mut fields = rest.split_whitespace();
-    let utime: f64 = fields.nth(11)?.parse().ok()?;
-    let stime: f64 = fields.next()?.parse().ok()?;
-    // SAFETY: sysconf reads a constant.
-    let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    Some((utime + stime) / if ticks > 0 { ticks as f64 } else { 100.0 })
+    cpu_time().map(|d| d.as_secs_f64())
 }
 
-/// No `/proc` (or `libc`) off Unix: the stats file's `cpu_secs` is null.
-#[cfg(not(unix))]
-fn cpu_secs() -> Option<f64> {
+/// The process's user and system time, since it started: the stats file's
+/// `cpu_secs`, and what steers the maps' broadcast windows
+/// (`map::batch::start_cpu`). None when the system won't say.
+#[cfg(unix)]
+pub(crate) fn cpu_time() -> Option<Duration> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: getrusage fills the struct it is given.
+    let r = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
+    if r != 0 {
+        return None;
+    }
+    // SAFETY: filled, as it returned 0.
+    let u = unsafe { usage.assume_init() };
+    let d = |t: libc::timeval| {
+        Duration::from_secs(t.tv_sec.max(0) as u64) + Duration::from_micros(t.tv_usec.max(0) as u64)
+    };
+    Some(d(u.ru_utime) + d(u.ru_stime))
+}
+
+/// On Windows, its kernel and user times (`GetProcessTimes`), each a
+/// FILETIME: a count of 100 ns.
+#[cfg(windows)]
+pub(crate) fn cpu_time() -> Option<Duration> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let mut created = FILETIME::default();
+    let mut exited = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    // SAFETY: four FILETIMEs for GetProcessTimes to write; the current
+    // process's handle needs no closing.
+    let ok = unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut created,
+            &mut exited,
+            &mut kernel,
+            &mut user,
+        )
+    } != 0;
+    let count = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+    ok.then(|| Duration::from_nanos(count(kernel).saturating_add(count(user)).saturating_mul(100)))
+}
+
+/// Neither Unix nor Windows: no CPU time (the stats file's `cpu_secs` is
+/// null, and the maps' windows go by their own load alone).
+#[cfg(not(any(unix, windows)))]
+pub(crate) fn cpu_time() -> Option<Duration> {
     None
 }
 
@@ -281,11 +319,69 @@ mod tests {
 
     #[test]
     fn the_process_reads() {
-        if cfg!(target_os = "linux") {
+        if cfg!(any(unix, windows)) {
             assert!(cpu_secs().is_some());
         }
         if cfg!(any(target_os = "linux", windows)) {
             assert!(rss_kb().is_some_and(|kb| kb > 0));
+        }
+    }
+
+    /// The process's user and system time as `/proc/self/stat` has it, in
+    /// clock ticks: what `cpu_secs` read before [`cpu_time`].
+    #[cfg(target_os = "linux")]
+    fn proc_cpu_time() -> Duration {
+        let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+        let rest = &stat[stat.rfind(')').unwrap() + 2..];
+        let mut fields = rest.split_whitespace();
+        let utime: f64 = fields.nth(11).unwrap().parse().unwrap();
+        let stime: f64 = fields.next().unwrap().parse().unwrap();
+        // SAFETY: sysconf reads a constant.
+        let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+        assert!(ticks > 0);
+        Duration::from_secs_f64((utime + stime) / ticks as f64)
+    }
+
+    /// A tenth of a second of work shows in the CPU time, which never goes
+    /// back, is no more than the machine could have given, and on Linux is
+    /// what `/proc` says.
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn the_cpu_time_counts_the_work_done() {
+        let burn = Duration::from_millis(100);
+        let began = std::time::Instant::now();
+        let first = cpu_time().unwrap();
+        let mut last = first;
+        let mut x = 0u64;
+        while last - first < burn {
+            for i in 0..200_000u64 {
+                x = x.wrapping_mul(31).wrapping_add(i);
+            }
+            std::hint::black_box(x);
+            let now = cpu_time().unwrap();
+            assert!(now >= last, "{now:?} after {last:?}");
+            last = now;
+            assert!(
+                began.elapsed() < Duration::from_secs(30),
+                "{:?} of CPU in 30 s of work",
+                last - first
+            );
+        }
+        // Every core at once is the most a process gets.
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as u32;
+        let most = began.elapsed() * cores + Duration::from_millis(50);
+        assert!(last - first <= most, "{:?} of CPU in {:?}", last - first, began.elapsed());
+        // As `cpu_secs` gives it.
+        let secs = cpu_secs().unwrap();
+        assert!(secs >= last.as_secs_f64(), "{secs} after {last:?}");
+
+        #[cfg(target_os = "linux")]
+        {
+            // The kernel's two readings of the same clock, a tick (10 ms)
+            // coarse in `/proc` and taken a moment apart.
+            let (ours, procs) = (cpu_time().unwrap(), proc_cpu_time());
+            let apart = ours.abs_diff(procs);
+            assert!(apart <= Duration::from_millis(40), "{ours:?} against /proc's {procs:?}");
         }
     }
 

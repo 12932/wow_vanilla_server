@@ -161,7 +161,8 @@ broadcast_batch_cpu_low = 0.5
 # Default 300. Range 10 to 86400, clamped. Changes at a reload. mangos: PlayerSave.Interval.
 save_interval_secs = 300
 
-# The character store (with the accounts in it).
+# The character store (with the accounts in it). A Windows path as
+# `data_dir`'s: in single quotes, or with forward slashes.
 # Default "characters.sqlite". Needs a restart.
 characters_db = "characters.sqlite"
 
@@ -169,18 +170,24 @@ characters_db = "characters.sqlite"
 # Tea exports them; `data/db` if unset and there. The server won't
 # start on data that is missing or doesn't load; without any, the
 # world is empty, and only for a store with no characters.
+# A Windows path goes in single quotes (`'C:\Games\WoW\db'`) or
+# with forward slashes (`"C:/Games/WoW/db"`): in double quotes
+# TOML reads a backslash as an escape, and the config is refused
+# (or, with `\t` and the like, the path is another).
 # Default unset. Needs a restart. mangos: DataDir.
 #data_dir =
 
 # A rustigator bake, the directory with `Azeroth.map`; `data/nav`
 # if unset and there. Without it creatures walk straight lines and
-# zones come from the client.
+# zones come from the client. A Windows path as `data_dir`'s: in
+# single quotes, or with forward slashes.
 # Default unset. Needs a restart.
 #nav_dir =
 
 # Thistle Tea's terrain tiles (`nix run .#terrain-data`); `data/terrain`
 # if unset and there. Without them liquids have no kind outside
-# WMOs: no deep-sea fatigue, no lava in the open.
+# WMOs: no deep-sea fatigue, no lava in the open. A Windows path as
+# `data_dir`'s: in single quotes, or with forward slashes.
 # Default unset. Needs a restart.
 #terrain_dir =
 
@@ -1244,6 +1251,7 @@ maps = []
 every_ms = 100
 
 # Where the records go: `map<id>-<copy>-<time>.jsonl`, or the
-# name `.record on <name>` gives.
+# name `.record on <name>` gives. A Windows path as `[world]
+# data_dir`'s: in single quotes, or with forward slashes.
 # Default "record". Changes at a reload.
 dir = "record"

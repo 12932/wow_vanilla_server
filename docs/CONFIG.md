@@ -30,6 +30,20 @@ The config is checked once, at load, and again at each reload.
 - **Across keys:** `[players] start_level` and `[gm] start_level` are at most `[players] max_level`. A level in
   `[gm] command_levels` above 3 is refused.
 
+## Paths on Windows
+
+In `config.toml` a double-quoted string takes escapes, so a Windows path in one is an error and the server stops
+with it: `data_dir = "C:\Games\WoW\db"` and `"C:\Users\..."` don't read (`\G` and `\U` aren't escapes TOML has).
+Worse, one whose backslashes all happen to be escapes reads as another path: `"C:\temp\bin"` has a tab and a
+backspace in it. Write a path one of these ways:
+
+- in single quotes, where a backslash is itself: `data_dir = 'C:\Games\WoW\db'`;
+- with forward slashes, which Windows takes too: `data_dir = "C:/Games/WoW/db"`;
+- with each backslash doubled: `data_dir = "C:\\Games\\WoW\\db"`.
+
+This goes for every key that is a path: `[world] characters_db`, `data_dir`, `nav_dir` and `terrain_dir`, and
+`[record] dir`. From the environment a path is taken as it is: `WVS__WORLD__DATA_DIR=C:\Games\WoW\db`.
+
 ## The log's filter
 
 `RUST_LOG` picks what the log shows. Unset (or empty), it is `info,landmark=off,wow_mpq=warn`: everything at `info`
@@ -147,10 +161,10 @@ The world: saves, the message of the day, the character store and the data's pat
 | Key | Meaning | Default | Range | Reload | mangos |
 |---|---|---|---|---|---|
 | `save_interval_secs` | Seconds between saves of each online character. | `300` | 10 to 86400, clamped | live | `PlayerSave.Interval` |
-| `characters_db` | The character store (with the accounts in it). | `"characters.sqlite"` |  | restart |  |
-| `data_dir` | The directory with `vmangos.sqlite` and `dbc.sqlite`, as Thistle Tea exports them; `data/db` if unset and there. The server won't start on data that is missing or doesn't load; without any, the world is empty, and only for a store with no characters. | `unset` |  | restart | `DataDir` |
-| `nav_dir` | A rustigator bake, the directory with `Azeroth.map`; `data/nav` if unset and there. Without it creatures walk straight lines and zones come from the client. | `unset` |  | restart |  |
-| `terrain_dir` | Thistle Tea's terrain tiles (`nix run .#terrain-data`); `data/terrain` if unset and there. Without them liquids have no kind outside WMOs: no deep-sea fatigue, no lava in the open. | `unset` |  | restart |  |
+| `characters_db` | The character store (with the accounts in it). A Windows path as `data_dir`'s: in single quotes, or with forward slashes. | `"characters.sqlite"` |  | restart |  |
+| `data_dir` | The directory with `vmangos.sqlite` and `dbc.sqlite`, as Thistle Tea exports them; `data/db` if unset and there. The server won't start on data that is missing or doesn't load; without any, the world is empty, and only for a store with no characters. A Windows path goes in single quotes (`'C:\Games\WoW\db'`) or with forward slashes (`"C:/Games/WoW/db"`): in double quotes TOML reads a backslash as an escape, and the config is refused (or, with `\t` and the like, the path is another). | `unset` |  | restart | `DataDir` |
+| `nav_dir` | A rustigator bake, the directory with `Azeroth.map`; `data/nav` if unset and there. Without it creatures walk straight lines and zones come from the client. A Windows path as `data_dir`'s: in single quotes, or with forward slashes. | `unset` |  | restart |  |
+| `terrain_dir` | Thistle Tea's terrain tiles (`nix run .#terrain-data`); `data/terrain` if unset and there. Without them liquids have no kind outside WMOs: no deep-sea fatigue, no lava in the open. A Windows path as `data_dir`'s: in single quotes, or with forward slashes. | `unset` |  | restart |  |
 | `tile_unload_secs` | Seconds a navmesh or terrain tile is kept with no player or awake creature near it and nothing asking about it; then it is let go, and read again if it is needed. 0 keeps every tile read. | `300` | 0 to 86400, clamped | live | `GridCleanUpDelay` |
 | `worldport_ack_timeout_secs` | Seconds a client sent to another map (`SMSG_NEW_WORLD`) has to say it has loaded it (`MSG_MOVE_WORLDPORT_ACK`) before it is disconnected, its player saved and taken out of the world, as at a kick. A client loading a big map takes 10 to 30. 0 never disconnects (mangos has no such kick). | `60` | 0 to 3600, clamped | live |  |
 | `motd` | Shown to every player at login. The server's version and commit (`0.1.35 (c31f3df)`) follow it; empty, neither is sent. | `"Welcome to wow_vanilla_server."` |  | live | `Motd` |
@@ -499,7 +513,7 @@ The fight record ([TESTING.md](TESTING.md#the-fight-record)): a map copy's every
 |---|---|---|---|---|---|
 | `maps` | The maps recorded from their start, by id (each copy of one, a file each): `[30]` is Alterac Valley. A copy started after a reload takes the new list; one running is left as it is. | `[]` |  | live |  |
 | `every_ms` | Milliseconds between the samples of every unit's place and state (a unit's line only once it changed, or a second on). | `100` | 20 to 60000, clamped | live |  |
-| `dir` | Where the records go: `map<id>-<copy>-<time>.jsonl`, or the name `.record on <name>` gives. | `"record"` |  | live |  |
+| `dir` | Where the records go: `map<id>-<copy>-<time>.jsonl`, or the name `.record on <name>` gives. A Windows path as `[world] data_dir`'s: in single quotes, or with forward slashes. | `"record"` |  | live |  |
 
 
 ## What is configurable, and what is not

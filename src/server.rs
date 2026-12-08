@@ -87,12 +87,11 @@ async fn async_main(start: Start) -> u8 {
             return 2;
         }
     };
-    let world_address = cfg.network.world_address.as_str();
-    let world = match tokio::net::TcpListener::bind(world_address).await {
+    let world = match listen_for_world(cfg.network.world_address.as_str()).await {
         Ok(listener) => listener,
-        Err(e) => {
-            tracing::error!("can't listen for the world on {world_address}: {e}");
-            return 2;
+        Err((line, code)) => {
+            tracing::error!("{line}");
+            return code;
         }
     };
     match crate::accounts::Accounts::open(
@@ -123,6 +122,60 @@ async fn async_main(start: Start) -> u8 {
     let code = crate::game::run(users, world).await;
     auth_server.abort();
     code
+}
+
+/// The log's word for a listener's address in use, in the line that says it
+/// can't listen: the same on every OS and in every language, as the OS's
+/// own text ("Address already in use", "Only one usage of each socket
+/// address...") is neither. What starts the server (peon) reads it.
+pub const ADDR_IN_USE_MARK: &str = "addr-in-use";
+
+/// The exit code of a server whose world address was in use (Linux's
+/// `EADDRINUSE`, on every OS); 2 for any other start that can't go on.
+pub const ADDR_IN_USE_EXIT: u8 = 98;
+
+/// Why a listener didn't bind: its address in use, or anything else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BindFailure {
+    AddrInUse,
+    Other,
+}
+
+impl BindFailure {
+    /// By the error's kind, never its text.
+    pub fn of(e: &std::io::Error) -> Self {
+        match e.kind() {
+            std::io::ErrorKind::AddrInUse => Self::AddrInUse,
+            _ => Self::Other,
+        }
+    }
+
+    /// The error as the log has it: the OS's text, after
+    /// [`ADDR_IN_USE_MARK`] for an address in use.
+    pub fn text(e: &std::io::Error) -> String {
+        match Self::of(e) {
+            Self::AddrInUse => format!("{ADDR_IN_USE_MARK}: {e}"),
+            Self::Other => e.to_string(),
+        }
+    }
+
+    /// The exit code of a server whose world listener didn't bind.
+    pub fn exit_code(self) -> u8 {
+        match self {
+            Self::AddrInUse => ADDR_IN_USE_EXIT,
+            Self::Other => 2,
+        }
+    }
+}
+
+/// Bind the world's listener; failing, the log's line and the exit code.
+async fn listen_for_world(address: &str) -> Result<tokio::net::TcpListener, (String, u8)> {
+    tokio::net::TcpListener::bind(address).await.map_err(|e| {
+        (
+            format!("can't listen for the world on {address}: {}", BindFailure::text(&e)),
+            BindFailure::of(&e).exit_code(),
+        )
+    })
 }
 
 /// The log's filter: `RUST_LOG` if it is set and reads, else `default`.
@@ -224,10 +277,60 @@ fn run_setup(opts: &setup::Options, fake: bool, world: &crate::config::WorldConf
 
 #[cfg(test)]
 mod tests {
-    use super::filter_from;
+    use super::{ADDR_IN_USE_EXIT, ADDR_IN_USE_MARK, BindFailure, filter_from, listen_for_world};
     use tracing::Level;
 
     const DEFAULT: &str = "info,landmark=off,wow_mpq=warn";
+
+    /// A world address someone else is listening on: the line names it
+    /// with the marker, and the exit code is the one for it.
+    #[tokio::test]
+    async fn a_world_port_in_use_is_marked_and_exits_98() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = held.local_addr().unwrap().to_string();
+        let (line, code) = listen_for_world(&address).await.unwrap_err();
+        assert_eq!(code, 98);
+        assert_eq!(code, ADDR_IN_USE_EXIT);
+        assert!(
+            line.starts_with(&format!(
+                "can't listen for the world on {address}: {ADDR_IN_USE_MARK}: "
+            )),
+            "{line}"
+        );
+        assert!(line.contains("addr-in-use"), "{line}");
+        // One nobody has, it gets.
+        let world = listen_for_world("127.0.0.1:0").await.unwrap();
+        assert!(world.local_addr().unwrap().ip().is_loopback());
+    }
+
+    /// A bind's failure is told by its kind, whatever its text; any other
+    /// than an address in use reads and exits as before.
+    #[test]
+    fn a_bind_failure_is_told_by_its_kind() {
+        use std::io::{Error, ErrorKind};
+        // Windows' text for it, with no word of Linux's.
+        let taken = Error::new(
+            ErrorKind::AddrInUse,
+            "Only one usage of each socket address is normally permitted.",
+        );
+        assert_eq!(BindFailure::of(&taken), BindFailure::AddrInUse);
+        assert_eq!(BindFailure::of(&taken).exit_code(), 98);
+        assert_eq!(
+            BindFailure::text(&taken),
+            "addr-in-use: Only one usage of each socket address is normally permitted."
+        );
+        for kind in [
+            ErrorKind::PermissionDenied,
+            ErrorKind::AddrNotAvailable,
+            ErrorKind::InvalidInput,
+        ] {
+            // Its text naming an address in use doesn't make it one.
+            let e = Error::new(kind, "Address already in use");
+            assert_eq!(BindFailure::of(&e), BindFailure::Other, "{kind:?}");
+            assert_eq!(BindFailure::of(&e).exit_code(), 2, "{kind:?}");
+            assert_eq!(BindFailure::text(&e), "Address already in use", "{kind:?}");
+        }
+    }
 
     /// Without `RUST_LOG`, the server's default: `info`, Recast's
     /// `landmark` off and the archives' `wow_mpq` at `warn`.

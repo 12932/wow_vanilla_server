@@ -159,7 +159,7 @@ pub struct Zone {
     ctx: Option<tracy_client::sys::___tracy_c_zone_context>,
     /// For the world benchmark's probe, while it records: the zone's name
     /// and start (`map::bench_probe::zone_done`).
-    #[cfg(all(feature = "world-bench", unix))]
+    #[cfg(all(feature = "world-bench", target_os = "linux"))]
     probe: Option<(&'static str, std::time::Instant)>,
     _not_send: std::marker::PhantomData<*const ()>,
 }
@@ -168,7 +168,7 @@ impl Zone {
     const OFF: Zone = Zone {
         #[cfg(feature = "tracy")]
         ctx: None,
-        #[cfg(all(feature = "world-bench", unix))]
+        #[cfg(all(feature = "world-bench", target_os = "linux"))]
         probe: None,
         _not_send: std::marker::PhantomData,
     };
@@ -185,7 +185,7 @@ impl Zone {
     /// Off, but timed for the world benchmark's probe while it records.
     #[inline(always)]
     fn probed(name: &'static str) -> Zone {
-        #[cfg(all(feature = "world-bench", unix))]
+        #[cfg(all(feature = "world-bench", target_os = "linux"))]
         if crate::game::map::bench_probe::enabled() {
             return Zone {
                 probe: Some((name, std::time::Instant::now())),
@@ -257,7 +257,7 @@ impl Zone {
 impl Drop for Zone {
     #[inline]
     fn drop(&mut self) {
-        #[cfg(all(feature = "world-bench", unix))]
+        #[cfg(all(feature = "world-bench", target_os = "linux"))]
         if let Some((name, at)) = self.probe {
             crate::game::map::bench_probe::zone_done(name, at.elapsed());
         }

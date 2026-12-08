@@ -185,6 +185,15 @@ macro_rules! or_return {
     };
 }
 
+/// The log's line for a login listener that didn't bind: an address in use
+/// with the marker for it (`server::ADDR_IN_USE_MARK`), as the world's.
+fn cant_listen(address: &str, e: &std::io::Error) -> String {
+    format!(
+        "auth: can't listen on {address} ({}); trying again in 5 s",
+        crate::server::BindFailure::text(e)
+    )
+}
+
 pub async fn auth(users: UserCache) {
     // Resolve and log the realm-list world address at startup so operators
     // can see at a glance what value clients are being told to connect to.
@@ -200,7 +209,7 @@ pub async fn auth(users: UserCache) {
         match TcpListener::bind(address.as_str()).await {
             Ok(l) => break l,
             Err(e) => {
-                tracing::error!("auth: can't listen on {address} ({e}); trying again in 5 s");
+                tracing::error!("{}", cant_listen(address, &e));
                 crate::clock::sleep(Duration::from_secs(5)).await;
             }
         }
@@ -807,6 +816,31 @@ mod timeout_tests {
             Err(other) => panic!("expected a timeout, got {other:?}"),
             Ok(_) => panic!("expected a timeout, got a message"),
         }
+    }
+}
+
+#[cfg(test)]
+mod listen_tests {
+    use super::*;
+
+    /// A login address someone else is listening on: the line the retry
+    /// logs has the marker, the address and the OS's text.
+    #[tokio::test]
+    async fn a_login_port_in_use_is_marked_in_the_log() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = held.local_addr().unwrap().to_string();
+        let e = TcpListener::bind(address.as_str()).await.unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AddrInUse);
+        assert_eq!(
+            cant_listen(&address, &e),
+            format!("auth: can't listen on {address} (addr-in-use: {e}); trying again in 5 s")
+        );
+        // Any other failure reads as it did.
+        let e = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "no");
+        assert_eq!(
+            cant_listen("127.0.0.1:1", &e),
+            "auth: can't listen on 127.0.0.1:1 (no); trying again in 5 s"
+        );
     }
 }
 

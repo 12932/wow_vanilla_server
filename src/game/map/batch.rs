@@ -28,6 +28,10 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+// The process's user and system time; none where the system has no such
+// reading, and then no CPU signal: the map's own load alone.
+use crate::game::stats::cpu_time;
+
 /// The smoothing's time constant, and the least time between changes.
 pub const SMOOTHING: Duration = Duration::from_secs(1);
 
@@ -125,29 +129,6 @@ pub fn start_cpu() {
             CPU_SHARE.store((share * 1000.0).round() as u32, Ordering::Relaxed);
         }
     });
-}
-
-/// The process's user and system time.
-#[cfg(unix)]
-fn cpu_time() -> Option<Duration> {
-    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
-    // SAFETY: getrusage fills the struct it is given.
-    let r = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
-    if r != 0 {
-        return None;
-    }
-    // SAFETY: filled, as it returned 0.
-    let u = unsafe { usage.assume_init() };
-    let d = |t: libc::timeval| {
-        Duration::from_secs(t.tv_sec.max(0) as u64) + Duration::from_micros(t.tv_usec.max(0) as u64)
-    };
-    Some(d(u.ru_utime) + d(u.ru_stime))
-}
-
-/// Off Unix, no CPU signal: the map's own load alone.
-#[cfg(not(unix))]
-fn cpu_time() -> Option<Duration> {
-    None
 }
 
 /// A map's window, and what steers it.
@@ -435,7 +416,7 @@ mod tests {
         assert_eq!(w.window(), ms(2));
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn the_process_has_a_cpu_time() {
         let a = cpu_time().unwrap();

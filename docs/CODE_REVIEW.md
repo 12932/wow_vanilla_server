@@ -77,7 +77,7 @@ missing world data). Being fixed (your go, 2026-10-20): each fix's line below.
   character's state does (`store::parse_record`), one that doesn't read at all is logged at `error` and left in the
   store, and each kind's next id counts every record's id; `.honor points` and `set_rank_points` refuse a NaN.
 - **#21** fixed: before the store is touched the start takes a lock beside it (`characters.sqlite.lock`, `flock`;
-  `store::lock`) and binds the world's port, and refuses to go on (exit 2) if either is taken; a store about to be
+  `store::lock`) and binds the world's port, and refuses to go on (exit 2; since, 98 for the port in use) if either is taken; a store about to be
   migrated is copied first (`characters.sqlite.v4.bak`, `VACUUM INTO`).
 - **#20** fixed: the start's offer to build the navmesh waits 30 s for a typed answer (`ui::confirm_within`), then
   starts as it is; a "no" or no answer is remembered (`data/setup-declined.txt`) and only the hint is logged after.
