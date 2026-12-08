@@ -4,10 +4,10 @@
 //! sends, from where, who receives and how) with each candidate in turn.
 //!
 //! ```sh
-//! cargo bench --bench sync                     # everything: about five minutes
-//! cargo bench --bench sync -- channels         # a group: channels, locks or live_config
-//! cargo bench --bench sync -- channels::store  # one benchmark
-//! cargo bench --bench sync -- --max-time 0.2   # a quick look: each case 0.2 s
+//! cargo bench -p wvs-sync-bench                     # everything: about five minutes
+//! cargo bench -p wvs-sync-bench -- channels         # a group: channels, locks or live_config
+//! cargo bench -p wvs-sync-bench -- channels::store  # one benchmark
+//! cargo bench -p wvs-sync-bench -- --max-time 0.2   # a quick look: each case 0.2 s
 //! ```
 //!
 //! Each case (a candidate at a thread or producer count) runs for

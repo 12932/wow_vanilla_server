@@ -118,7 +118,7 @@ impl Map {
     /// Tracy zone each, named by the step, at the caller's line.
     #[track_caller]
     pub fn step(&mut self, name: &'static str, f: impl FnOnce(&mut Map)) {
-        #[cfg(all(feature = "world-bench", unix))]
+        #[cfg(all(feature = "world-bench", target_os = "linux"))]
         let probe = super::bench_probe::enabled().then(super::bench_probe::thread_cpu);
         let _z = crate::tracy::Zone::named("update step", name);
         // The world's clock, as `since` reads it: the machine's own here,
@@ -141,7 +141,7 @@ impl Map {
         if let Some(at) = timed {
             crate::game::stats::step_done(name, crate::clock::since(at));
         }
-        #[cfg(all(feature = "world-bench", unix))]
+        #[cfg(all(feature = "world-bench", target_os = "linux"))]
         if let Some(cpu) = probe {
             super::bench_probe::step_done(
                 name,

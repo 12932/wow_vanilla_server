@@ -12,8 +12,16 @@ pub mod auras;
 pub mod bank;
 pub mod batch;
 pub mod battleground;
-#[cfg(all(feature = "world-bench", unix))]
+#[cfg(all(feature = "world-bench", target_os = "linux"))]
 pub mod bench_probe;
+// The probe reads its thread's CPU time and context switches as Linux has
+// them (`RUSAGE_THREAD`), and the benchmarks that read it read `/proc`:
+// elsewhere the feature is one error here, not each of theirs.
+#[cfg(all(feature = "world-bench", not(target_os = "linux")))]
+compile_error!(
+    "the `world-bench` feature (wvs-world-bench, the crowd and battle benches) needs Linux: \
+     its probe reads per-thread CPU time and context switches (RUSAGE_THREAD)"
+);
 pub mod bones;
 pub mod boss_mechanics;
 pub mod bwl;
@@ -899,7 +907,7 @@ fn handle_guarded(map: &mut Map, event: MapEvent) -> bool {
         MapEvent::Packet(g, ..) | MapEvent::Heartbeat(g, ..) => Some(*g),
         _ => None,
     };
-    #[cfg(all(feature = "world-bench", unix))]
+    #[cfg(all(feature = "world-bench", target_os = "linux"))]
     let _probe = bench_probe::enabled().then(|| {
         let kind = match &event {
             MapEvent::Arrive(a) => match a.kind {
@@ -931,10 +939,10 @@ fn handle_guarded(map: &mut Map, event: MapEvent) -> bool {
 }
 
 /// An event's CPU time, for the world benchmark, when it is dropped.
-#[cfg(all(feature = "world-bench", unix))]
+#[cfg(all(feature = "world-bench", target_os = "linux"))]
 struct EventProbe(MapKey, bench_probe::Start, Instant, &'static str);
 
-#[cfg(all(feature = "world-bench", unix))]
+#[cfg(all(feature = "world-bench", target_os = "linux"))]
 impl Drop for EventProbe {
     fn drop(&mut self) {
         bench_probe::event_done(self.0, &self.1, crate::clock::since(self.2), self.3);
@@ -1008,7 +1016,7 @@ pub(crate) fn after_event(map: &mut Map) {
         map.uncache_creates();
         return;
     }
-    #[cfg(all(feature = "world-bench", unix))]
+    #[cfg(all(feature = "world-bench", target_os = "linux"))]
     let _probe = bench_probe::enabled().then(|| {
         EventProbe(
             map.key,
@@ -1077,7 +1085,7 @@ async fn run(mut map: Map, mut rx: mpsc::UnboundedReceiver<MapEvent>) {
                     map.report(rx.len());
                 }
                 map.plot(rx.len());
-                #[cfg(all(feature = "world-bench", unix))]
+                #[cfg(all(feature = "world-bench", target_os = "linux"))]
                 if bench_probe::enabled() {
                     bench_probe::mailbox(map.key, rx.len());
                 }
@@ -2109,7 +2117,7 @@ impl Map {
             self.cfg_generation = generation;
             self.cfg = self.realm.config();
         }
-        #[cfg(all(feature = "world-bench", unix))]
+        #[cfg(all(feature = "world-bench", target_os = "linux"))]
         let probe = bench_probe::enabled().then(bench_probe::start);
 
         // Each step under its own guard: one that panics costs itself,
@@ -2177,7 +2185,7 @@ impl Map {
         self.stats.window_total += took;
         self.stats.window_max = self.stats.window_max.max(took);
         self.stats.max_update = self.stats.max_update.max(took);
-        #[cfg(all(feature = "world-bench", unix))]
+        #[cfg(all(feature = "world-bench", target_os = "linux"))]
         if let Some(start) = probe {
             bench_probe::update_done(self, took, start);
         }

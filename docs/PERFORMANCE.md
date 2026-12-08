@@ -293,7 +293,9 @@ the update's looks, not a realistic evening.
 
 `wvs-world-bench` (`src/bin/wvs-world-bench.rs`) runs the server alone in one process, behind the `world-bench`
 feature. Without the feature the binary isn't built, and the maps carry no probe, so the normal build and the test
-suites are unchanged. The benchmark works like this:
+suites are unchanged. The feature is Linux's alone (the probe reads its thread's CPU time and context switches,
+`RUSAGE_THREAD`, and the benchmarks read `/proc`): on another OS a build with it stops at one `compile_error!` that
+says so. The benchmark works like this:
 
 1. **Load.** It reads the server's `config.toml` for the world's directories, loads the world as `game::run` does,
    starts both continents' actors, and waits for them to populate.
@@ -841,23 +843,26 @@ on Eastern Kingdoms before, 2.27 and 2.31 after; 2.76 and 2.77 on Kalimdor, 2.88
 
 ## The concurrency micro-benchmarks
 
-`benches/sync.rs` settles "which channel" or "which lock" in five minutes, not in hours of load tests. It is
-[divan](https://crates.io/crates/divan)'s (a dev-dependency, as are kanal, flume, crossbeam-channel and arc-swap;
-wvs's own channels are all tokio's, DECISIONS 67). Each benchmark stands for a path in wvs, named in its doc comment,
+`benches/sync/sync.rs` settles "which channel" or "which lock" in five minutes, not in hours of load tests. It is
+[divan](https://crates.io/crates/divan)'s, and a crate of its own in the workspace, `wvs-sync-bench`: kanal, flume,
+crossbeam-channel and arc-swap are its dependencies alone, built for it and not for the tests (wvs's own channels
+are all tokio's, DECISIONS 67). Each benchmark stands for a path in wvs, named in its doc comment,
 and runs that path's shape (who sends, from where, who receives and how) with each candidate. What the paths do
 besides is left out (the cipher and the socket, SQLite, the disk, a map's handling of an event), so a row is the
 channel's or the lock's cost, and the harness's, which is the same for every candidate.
 
 ```sh
-cargo bench --bench sync                     # everything: 76 cases, about five minutes
-cargo bench --bench sync -- channels         # a group: channels, locks or live_config
-cargo bench --bench sync -- channels::store  # one benchmark
-cargo bench --bench sync -- Tokio            # the cases with Tokio in their path (a filter is a regular expression)
-cargo bench --bench sync -- --max-time 0.2   # a quick look: each case 0.2 s
-cargo bench --bench sync -- --list           # the cases, without running them
+cargo bench -p wvs-sync-bench                     # everything: 76 cases, about five minutes
+cargo bench -p wvs-sync-bench -- channels         # a group: channels, locks or live_config
+cargo bench -p wvs-sync-bench -- channels::store  # one benchmark
+cargo bench -p wvs-sync-bench -- Tokio            # the cases with Tokio in their path (a filter is a regular expression)
+cargo bench -p wvs-sync-bench -- --max-time 0.2   # a quick look: each case 0.2 s
+cargo bench -p wvs-sync-bench -- --list           # the cases, without running them
 ```
 
 - **Each case runs 4 s** (`SECS`), whatever it costs, so the whole run takes the same time on any machine.
+- **Its crate is named** (`-p wvs-sync-bench`), or the command run in `benches/sync`: one without either is the
+  server's package alone, `cargo clippy --all-targets` too (`cargo clippy -p wvs-sync-bench --all-targets` lints it).
 - **The first build compiles wvs in release** (the bench links the server's library, and the bench profile is
   release's: thin LTO, one codegen unit), about three and a half minutes on 4 jobs. `build.rs` names no file to be
   rerun on, so cargo reruns it on any change in the package, the bench's own file or a doc's, and builds the library
@@ -1720,7 +1725,7 @@ on) was fixed, 10 ms: the same latency for a quiet map as for a crowd. Each map 
 `broadcast_batch_ms` (10); min equal to max fixes it. Once an update it looks at two loads, each smoothed over a
 second (an EWMA): its thread's busy share (updates, events and pushes, as the stats file counts them) and the
 server's CPU over the cores it may run on (`batch::cpu_share`, a `getrusage` four times a second on a task of its
-own). Past `broadcast_batch_busy_high` (0.9) or `broadcast_batch_cpu_high` (0.85), or with more than
+own; on Windows `GetProcessTimes`, `stats::cpu_time`). Past `broadcast_batch_busy_high` (0.9) or `broadcast_batch_cpu_high` (0.85), or with more than
 `broadcast_batch_mailbox` (2,000) events waiting, the window doubles; under both `busy_low` (0.6) and `cpu_low`
 (0.5) it halves (in whole milliseconds); between, it holds. After a change it holds a second, so that what the
 change did shows before the next. All live. Each map's window and both loads are in the stats file (`batch_ms`,

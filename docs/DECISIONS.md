@@ -1031,7 +1031,8 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
     - **Matrix:** the rows that named the removed post tests, and those of #27 and #20's removed tests, are
       `accepted`, each with its reason.
 
-67. **Channels, locks and the live config, measured** (2026-10-19; `cargo bench --bench sync`, a quiet machine).
+67. **Channels, locks and the live config, measured** (2026-10-19; `cargo bench -p wvs-sync-bench`, a quiet
+    machine).
     - **Channels: tokio's everywhere** (your call; `chore/channels`). kanal won only the outbound queue with one
       sender (33 ns a frame against tokio's 109, 79 with `recv_many`), about 0.6% of a core at 400 players, and lost
       under contention (16 senders: 487 ns against 188; a 64-sender mailbox: 1,388 ns against 217). Its async

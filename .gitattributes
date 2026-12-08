@@ -1,2 +1,12 @@
+# Text is LF in the repository and in every checkout, whatever `core.autocrlf` says: tests compare files byte for
+# byte (`include_str!`), and a CRLF checkout on Windows would differ.
+* text=auto eol=lf
+*.sh text eol=lf
+*.ps1 text eol=crlf
+
+# Never text, whatever their first bytes look like.
+*.gz binary
+*.exe binary
+
 # The world's databases, too large for plain git (vmangos.sqlite is over GitHub's 100 MB).
 data/db/*.sqlite filter=lfs diff=lfs merge=lfs -text

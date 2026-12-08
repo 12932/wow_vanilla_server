@@ -69,6 +69,10 @@ nav_dir = "/path/to/bake"
 terrain_dir = "/path/to/terrain"
 ```
 
+On Windows write a path in single quotes (`data_dir = 'C:\Games\WoW\db'`) or with forward slashes
+(`"C:/Games/WoW/db"`): in double quotes TOML reads its backslashes as escapes
+([docs/CONFIG.md](docs/CONFIG.md), "Paths on Windows").
+
 The tests that read the real world find it the same way, or under `WVS_DATA` if it is set; without it they pass
 without running. How the setup came about is in [docs/DATA_SETUP_PLAN.md](docs/DATA_SETUP_PLAN.md).
 
