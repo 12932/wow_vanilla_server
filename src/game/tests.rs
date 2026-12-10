@@ -1888,6 +1888,50 @@ mod npcs {
         .await;
     }
 
+    /// A spell bought, the trainer casts and its pupil glows, for the
+    /// buyer and for a player looking on; one refused shows nothing.
+    #[tokio::test]
+    async fn a_trainers_teaching_is_seen_by_those_about() {
+        use crate::game::map::npc::{TRAINED_KIT, TRAINER_CAST_KIT};
+        let (realm, mut a, alice) = setup().await;
+        let npc = guid::unit(4001, 41);
+        let mut b = Client::connect(&realm, "B");
+        b.enter("Bob", Race::Human, Class::Warrior).await;
+        b.sees(npc).await;
+        b.sees(alice).await;
+        // Too low for it: refused, and nothing shown before the answer.
+        a.send(CMSG_TRAINER_BUY_SPELL { guid: npc, id: 100 }).await;
+        a.wait_for("SMSG_TRAINER_BUY_FAILED", |m| match m {
+            ServerOpcodeMessage::SMSG_PLAY_SPELL_VISUAL(_)
+            | ServerOpcodeMessage::SMSG_PLAY_SPELL_IMPACT(_) => {
+                panic!("a refused purchase shows no teaching")
+            }
+            ServerOpcodeMessage::SMSG_TRAINER_BUY_FAILED(_) => Some(()),
+            _ => None,
+        })
+        .await;
+        a.say(".levelup 4").await;
+        a.send(CMSG_TRAINER_BUY_SPELL { guid: npc, id: 100 }).await;
+        for c in [&mut a, &mut b] {
+            c.wait_for("SMSG_PLAY_SPELL_VISUAL", |m| match m {
+                ServerOpcodeMessage::SMSG_PLAY_SPELL_VISUAL(v) => {
+                    assert_eq!((v.guid, v.spell_art_kit), (npc, TRAINER_CAST_KIT));
+                    Some(())
+                }
+                _ => None,
+            })
+            .await;
+            c.wait_for("SMSG_PLAY_SPELL_IMPACT", |m| match m {
+                ServerOpcodeMessage::SMSG_PLAY_SPELL_IMPACT(v) => {
+                    assert_eq!((v.guid, v.spell_visual_kit), (alice, TRAINED_KIT));
+                    Some(())
+                }
+                _ => None,
+            })
+            .await;
+        }
+    }
+
     #[tokio::test]
     async fn the_innkeeper_binds_and_the_bank_opens_and_sells_a_slot() {
         let (_realm, mut a, _) = setup().await;
