@@ -620,9 +620,11 @@ pub fn points(s: &SpellTemplate, index: usize, level: u32) -> i32 {
     points_with(s, index, level, 0)
 }
 
-/// An effect's points with `combo` combo points.
+/// An effect's points with `combo` combo points, by its caster's level
+/// for a spell that scales with it.
 pub fn points_with(s: &SpellTemplate, index: usize, level: u32, combo: u8) -> i32 {
     let e = &s.effects[index];
+    let own = level;
     let level = level
         .min(if s.max_level > 0 {
             s.max_level
@@ -639,7 +641,35 @@ pub fn points_with(s: &SpellTemplate, index: usize, level: u32, combo: u8) -> i3
     } else {
         low
     };
-    e.base_points + dice + per_level + (e.points_per_combo_point * f32::from(combo)) as i32
+    let points =
+        e.base_points + dice + per_level + (e.points_per_combo_point * f32::from(combo)) as i32;
+    by_caster_level(s, index, own, points)
+}
+
+/// The points of a spell that scales with its caster's level
+/// (`SPELL_ATTR_LEVEL_DAMAGE_CALCULATION`), at `level`, the caster's own:
+/// such a spell is one of a set level (nearly all the twentieth) handed to
+/// creatures of every level, a Scarlet Initiate of the third as a creature
+/// of the sixtieth, and its points are those of about the twenty-eighth: a
+/// quarter of them by e to the level times (70 less the spell's level)
+/// over a thousand, truncated, as mangos's `CalculateSpellEffectValue` has
+/// it. What it costs goes by the level too (`spell_cost`), and a player
+/// made to cast one is scaled as a creature is (the Six Demon Bag's
+/// Fireball and Frostbolt). A share of the weapon's damage, a knock back
+/// and a slow keep their points. Mangos scales after the spell modifiers
+/// of the caster's player; no spell a player learns or a pet has carries
+/// the attribute, so no modifier comes before it.
+fn by_caster_level(s: &SpellTemplate, index: usize, level: u32, points: i32) -> i32 {
+    let e = &s.effects[index];
+    if !s.attr(0, sd::ATTR_LEVEL_DAMAGE_CALCULATION)
+        || s.spell_level == 0
+        || matches!(e.effect, EFFECT_WEAPON_PERCENT_DAMAGE | EFFECT_KNOCK_BACK)
+        || (e.effect == EFFECT_APPLY_AURA && e.aura == auras::AURA_MOD_DECREASE_SPEED)
+    {
+        return points;
+    }
+    let share = 0.25 * (level as f32 * (70.0 - s.spell_level as f32) / 1000.0).exp();
+    (points as f32 * share) as i32
 }
 
 /// The projectile a player's spell of the ranged slot shows (Aimed Shot,

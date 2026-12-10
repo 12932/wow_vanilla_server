@@ -2185,4 +2185,60 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        packets on a live map. Layer 2: 16,000 packets on each of several seeds, and 12,000 with a GM. No panic, the
        map answering throughout, every check holding.
 
+112. **A creature's spell of a set level lands by its caster's level** (2026-12-10; `fix/level-damage`, from the
+     Deathknell runs: 329 of 40 bots' 330 deaths were at the Scarlet Initiates). A spell with
+     `SPELL_ATTR_LEVEL_DAMAGE_CALCULATION` (attributes bit `0x80000`) is written at one level, the twentieth for
+     484 of the 500 that have one, and handed to creatures of every level; its caster's level scales it. wvs
+     scaled what such a spell costs (`spells::spell_cost`) and not what it does. So a Scarlet Initiate of the third
+     or fourth level cast Fireball (20793) for the 74 to 98 it is written with, and two of them kill any undead of
+     the fifth (122 to 146 health). A recorded run had 97 and 74 on the wire.
+     - **The rule**, mangos's `Unit::CalculateSpellEffectValue`: for a spell with the attribute and a spell level,
+       an effect's value (its base points, die, per-level part and combo points, summed) becomes
+       `int(value * 0.25 * exp(casterLevel * (70 - spellLevel) / 1000))`, by the caster's own level, not the one
+       held to the spell's levels. Three effects keep their points: a share of the weapon's damage
+       (`WEAPON_PERCENT_DAMAGE`), a knock back, and an aura that slows (`MOD_DECREASE_SPEED`). **The formula is
+       from memory of mangos's source** (two agents recalled it alike): no copy of that source is on this machine
+       and none was fetched, so it is not checked against the text.
+     - **Where**: `spells::points_with`, which every effect's value comes through once: damage, a heal, an aura's
+       amount (a tick, a shield), a persistent area's. mangos scales after the spell modifiers of the caster's
+       player; here it is before them (`Mods::points` takes `points_with`'s answer). Nothing in the data can tell
+       the two apart: no spell with the attribute is in a skill line, a talent, a trainer's list, a race's or
+       class's first spells, an item, an enchantment or a pet's spells, nor triggered by one that is
+       (`vmangos.sqlite` and `dbc.sqlite`, the 500 against each). No game object casts one.
+     - **A player casts two, by a script**: the Six Demon Bag (item 7734, level 46) throws the Vile Familiar's
+       Fireball (11921) and Frostbolt (13322), 48 to 64 each (`item_scripts`). A player is scaled by their level
+       as a creature is, as mangos does and as the cost already was: 119 to 159 at 46 and 241 to 321 at 60,
+       before spell power. Neither has a spell family, so no modifier touches them.
+     - **What it changes: every creature that casts one**, 1,275 templates by their spell lists and EventAI (376
+       of the 500 spells). With a spell level of 20 the scale is 1 at about the twenty-eighth level: x0.29 at 3,
+       x0.41 at 10, x0.68 at 20; x1.85 at 40, x3.05 at 50, x5.02 at 60, x5.83 at 63.
+       - **Under 28, less**: 258 templates, 3,059 spawns. This is what was asked for.
+       - **Over 28, more**: 1,011 templates, 9,135 spawns. This is the larger half and nobody asked for it by
+         name, so it is yours to override. A Twilight Stonecaller (59) casts Fireball (9053) for 305 to 410 where
+         it cast 64 to 86; a Spitting Scarab (60) Acid Spit (24334) for 482 to 642, not 96 to 128; a Felguard Elite
+         (61) Blast Wave (16046) for 849 to 987, not 161 to 187; a Stormwind Royal Guard's Shoot (6660) 180 to 241,
+         not 36 to 48. I kept the one rule for both: held to 1 above 28 it would be neither mangos's nor what was
+         there. Any dungeon or raid fight measured before today had these spells at as little as a fifth of this.
+     - **The starting areas**, every creature of level 6 or under there that casts one:
+       - Scarlet Initiate (1507, Deathknell, 3 to 4): Fireball (20793) 74 to 98, now 21 to 28 at 3 and 22 to 29
+         at 4.
+       - Bristleback Shaman (2953, Red Cloud Mesa's ravine, 3 to 4): Lightning Bolt (9532) 64 to 86, now 18 to 24
+         and 19 to 26. It has the attribute (`0x90000`, spell level 20), so this is the same cause as the
+         Initiate's: the Camp Narache run's deaths, 81 of 84 with one on the bot.
+       - Vile Familiar (3101, Valley of Trials, 3 to 4): Fireball (11921) 48 to 64, now 13 to 18 and 14 to 19.
+       - Sarkoth (3281, Valley of Trials, 4): Poison (11918) 6 every three seconds, now 1.
+       - Grik'nir the Cold (808, Coldridge Valley, 5): Frost Shock (21030) 96 to 116, now 30 to 37; its slow is 50%
+         as it was. It has the attribute too (`0xd0000`, spell level 20): Coldridge's deaths, 48 of 55 at him.
+       - Northshire and Shadowglen have none. The two others of that level are past their starting areas: a Shadow
+         Sprite's (2003, Teldrassil, 5 to 6) Shadow Bolt (9613) 64 to 86, now 20 to 27 and 21 to 29; a Palemane
+         Tanner's (2949, Mulgore, 5 to 6) Wrath (9739) 43 to 57, now 13 to 18 and 14 to 19.
+     - Tests (`tests_p6_spell_power`, the spells' points, dice, level and attributes as the data has them):
+       `a_spell_that_goes_by_its_casters_level_lands_for_its_share` (the Fireball at 4, 3 and 60; without the
+       attribute and of no level, 74 to 98), `a_slow_a_weapons_share_and_a_knock_back_keep_their_points`,
+       `a_tick_a_heal_and_a_shield_go_by_their_casters_level` (Immolate 11962 at 10: 48 and 14 a tick become 19
+       and 5; Regrowth 16561 at 13; Power Word: Shield 11835 at 10) and, extended, on the real data,
+       `the_starting_areas_casters_land_by_their_own_levels` (the Initiate, the Shaman, Grik'nir and Sarkoth, each
+       spawned at its levels and casting what its own spell list has).
+     - **Not done**: no run of bots against it, so the deaths at the Initiates are not measured again.
+
 ## Left for later, and why
