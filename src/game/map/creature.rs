@@ -321,6 +321,9 @@ pub struct Creature {
     pub tap_group: Option<u32>,
     /// The tap as its observers were last told it (`map::tap`).
     pub tap_told: Option<Guid>,
+    /// Whose kill it was as its observers were last told: the tapper's
+    /// group changes with no change of tapper (`tap::regrouped`).
+    pub tap_shown: crate::game::map::tap::Holders,
     /// Who saw it otherwise than a stranger as its observers were last
     /// told (`map::views`).
     pub views_told: crate::game::map::views::Viewers,
@@ -473,6 +476,7 @@ impl Creature {
             tapped_by: None,
             tap_group: None,
             tap_told: None,
+            tap_shown: None,
             views_told: Default::default(),
             evading: false,
             chase_target_at: None,

@@ -404,11 +404,13 @@ const SMSG_GROUP_LIST_OPCODE: u16 = 0x07D;
 /// `PLAYER_FLAGS_GROUP_LEADER` on `g`, in whatever map they are: on for
 /// the group's leader, off for everyone else, as each is sent the roster
 /// (mangos's `UpdateGroupLeaderFlag`, Thistle Tea's `set_group_leader`).
-/// What they see is worked out again: a group sees its ghosts.
+/// What they see is worked out again: a group sees its ghosts, and the
+/// creatures its members tapped are its own (`tap::roster_changed`).
 fn set_leader_flag(realm: &Realm, g: Guid, leader: bool) {
     use crate::game::fields::PLAYER_FLAGS;
     use crate::game::map::player::PLAYER_FLAGS_GROUP_LEADER;
     crate::game::map::call_player(realm, g, move |m| {
+        crate::game::map::tap::roster_changed(m);
         if let Some(p) = m.players.get_mut(&g) {
             p.fields
                 .set_flag(PLAYER_FLAGS, PLAYER_FLAGS_GROUP_LEADER, leader);

@@ -3,6 +3,8 @@
 //! as mangos-classic's per-viewer `UNIT_DYNAMIC_FLAGS` and Thistle Tea's
 //! `Visibility.Tap` show it. The creature's own field never carries the
 //! flag; a viewer outside the tap is sent its own value (`map::views`).
+//! Whose the tap is follows the tapper's group as it changes, so each
+//! viewer is shown it anew when it does ([`roster_changed`]).
 
 use wow_world_messages::Guid;
 
@@ -11,6 +13,9 @@ use crate::game::map::Map;
 use crate::game::map::ai::DYNFLAG_TAPPED;
 use crate::game::map::creature::Creature;
 use crate::game::map::loot::DYNFLAG_LOOTABLE;
+
+/// Whose kill a tapped creature is; `None` for one no one has tapped.
+pub type Holders = Option<Vec<Guid>>;
 
 /// Those whose kill a creature tapped by `tapper` for `group` is: that
 /// group while it stands, though the tapper has left it or joined another
@@ -71,8 +76,26 @@ pub fn clear(c: &mut Creature) {
     c.tap_group = None;
 }
 
-fn holders(realm: &Realm, c: &Creature) -> Option<Vec<Guid>> {
+/// Whose kill `c` is now.
+pub fn holders(realm: &Realm, c: &Creature) -> Holders {
     c.tapped_by.map(|t| recipients(realm, t, c.tap_group))
+}
+
+/// A group's roster changed for a player in `map` (one joined, left, or
+/// the group went): whose kill its tapped creatures are may have changed
+/// with it, so the next update looks at them again ([`regrouped`]).
+pub fn roster_changed(map: &mut Map) {
+    map.taps_stale = true;
+}
+
+/// Whether `c`'s kill is other players' now than its observers were last
+/// shown (`tap_shown`), its tapper's group having changed: each is then
+/// told its own view again, as when a tap is taken. One who joins the
+/// tapper's group after the tap sees the creature grey no more, and one
+/// who leaves sees it grey, where before each kept what it was first
+/// shown until the creature's flags next changed (its death).
+pub fn regrouped(realm: &Realm, c: &Creature) -> bool {
+    c.tapped_by.is_some() && holders(realm, c) != c.tap_shown
 }
 
 /// Whether `g` holds `c`'s tap (no one's is everyone's): the tapper, or
