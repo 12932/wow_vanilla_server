@@ -378,7 +378,7 @@ fn near(a: Vector3d, (x, y, z): (f32, f32, f32)) -> bool {
     (a.x - x).abs() < 0.5 && (a.y - y).abs() < 0.5 && (a.z - z).abs() < 0.5
 }
 
-/// `.graveyard`, the stand-in for the guides' "logout skip" (decision 115):
+/// `.graveyard`, the stand-in for the guides' "logout skip" (decision 116):
 /// a living player goes, alive and whole, to the graveyard a death where
 /// they stand would send their spirit to, and is told where; one in
 /// combat or dead stays, and is told why; a player who is no game master
@@ -592,7 +592,7 @@ fn is_the_stop(line: &str, route: &Route, f: &transports::Keyframe, offset: Opti
     }
 }
 
-/// `.debug transport schedule` (decision 114): a ship's round as a bot at a
+/// `.debug transport schedule` (decision 115): a ship's round as a bot at a
 /// dock asks for it. Its now is the world's clock into the round (25
 /// milliseconds for each of the machine's here), and each stop's line has
 /// where the ship docks, when in the round it comes and goes, and where on
@@ -816,7 +816,7 @@ fn the_five_ships_schedules_tell_their_docks_and_their_decks_are_floors() {
     }
 }
 
-/// The Deeprun Tram's bake (map 369, a tube with no terrain; decision 116):
+/// The Deeprun Tram's bake (map 369, a tube with no terrain; decision 117):
 /// each door in leads onto the mesh; from there a walker reaches the door
 /// out, the platform's edge either side of every car at that station, and
 /// every creature of the station and its pits, the rats among them; and

@@ -2376,7 +2376,7 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
      - Tests: `tests_mailbox::a_late_map_still_reads_its_mailbox` (every update two intervals long, the runtime's
        timers kept current: it timed out before), `map::corking_tests::an_update_due_goes_first_but_for_the_mailboxs_turn`,
        `conn::tests::a_parked_corks_time_is_the_worlds` (the world at ten times real time).
-113. **Boats and zeppelins keep the world's time** (2026-12-10; `feat/travel`, from the inventory for the bots' road
+114. **Boats and zeppelins keep the world's time** (2026-12-10; `feat/travel`, from the inventory for the bots' road
      to level 23: at `--speed 25` one sailing cost a bot 40 to 163 minutes of played time). The transports' clock
      was `game::uptime_ms`, the machine's milliseconds since the start, whatever `WVS_SPEED` was: a flight, a walk,
      a cast and a cooldown went 25 times as fast, and a ship did not. It is now `game::world_ms`, the world's
@@ -2409,11 +2409,11 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        callers put back on `uptime_ms` the last two fail (a path time of 446 where 10,299 to 11,221 was due; no
        second create in 20 s). The transport tests there were pass as they did.
 
-114. **`.debug transport schedule`: a ship's round, as a bot at a dock asks for it** (2026-12-10; `feat/travel`). A
+115. **`.debug transport schedule`: a ship's round, as a bot at a dock asks for it** (2026-12-10; `feat/travel`). A
      bot that reaches a dock must know where the ship is in its round and when it next docks here and on the far
      side.
      - **What a real client has is not enough at the dock**: a ship's create carries its path's time (the world's
-       milliseconds, decision 113) and `GAMEOBJECT_LEVEL` its round's length, and the stops follow from the path's
+       milliseconds, decision 114) and `GAMEOBJECT_LEVEL` its round's length, and the stops follow from the path's
        nodes and the template's speed and acceleration by vmangos's keyframes (`Route::build`). But a create
        reaches only the players on the ship's own map: at Menethil, with the boat at Auberdine, there is none;
        and peon has no port of `Route::build`. So the least was added: a command that answers from anywhere and
@@ -2460,7 +2460,7 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
          defaults (`[anticheat]`), so the offset is a step from either side's pier, and from the gap or door on
          the pier's side it is 1 to 2.3 yards.
        - The tram's car (display 3831) has a floor too (z -10.5 to -11.3 in its own frame, level with the
-         platform where it stands), but no schedule: it is no ship (decision 116).
+         platform where it stands), but no schedule: it is no ship (decision 117).
      - **The alternatives**: a line in a file for the runner (it could tell the stops, but not `now`: the runner
        doesn't know when the server's clock began); or a port of `Route::build` in peon with the ship's phase
        read from a create, which is the bots' side and needs the ship on the bot's map first.
@@ -2474,7 +2474,7 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        at its height). The models and the navmesh are the bake's: run on a data folder without them, those two
        checks are passed over and it says so.
 
-115. **`.graveyard` stands in for the guides' "logout skip"** (2026-12-10; `feat/travel`; the integrator's choice
+116. **`.graveyard` stands in for the guides' "logout skip"** (2026-12-10; `feat/travel`; the integrator's choice
      for the bots while you were away, yours to overrule). RestedXP's guides say "logout skip" 127 times: log out
      at a spot from which the live game brings the character back at a graveyard, a walk saved. wvs logs a
      character in where it logged out, and the rule the live game applies there I don't know.
@@ -2499,7 +2499,7 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        same spot releases to the same one; a player who is no game master has no such command) and
        `the_graveyard_command_tells_of_a_graveyard_across_the_sea_before_it_goes`.
 
-116. **The Deeprun Tram is baked, beside the checkout, and can be walked; its cars' animation carries them to the
+117. **The Deeprun Tram is baked, beside the checkout, and can be walked; its cars' animation carries them to the
      other station** (2026-12-10; `feat/travel`).
      - **The bake**: map 369 (`DeeprunTram`), with `wvs-setup --maps DeeprunTram` from the client
        `data/nav/setup.json` records, into `/local/home/wallenx/other/nav-tram/nav` and not the checkout's `data/`

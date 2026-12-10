@@ -564,7 +564,7 @@ fn spawn(map: &mut Map, guid: Guid, args: &[&str]) -> Option<String> {
 /// would send their spirit to, as a release picks it
 /// ([`death::nearest_graveyard`](crate::game::map::death::nearest_graveyard)),
 /// unless in combat, in flight or in a battleground. It stands in for the
-/// guides' "logout skip" (decision 115): a bot says it where its guide has
+/// guides' "logout skip" (decision 116): a bot says it where its guide has
 /// a player log out to come back at a graveyard, and waits a logout's
 /// twenty seconds itself. They are told where before they go: a graveyard
 /// on another map takes them from this one.

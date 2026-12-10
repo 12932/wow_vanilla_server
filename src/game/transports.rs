@@ -490,7 +490,7 @@ pub fn passenger_local(world: Vector3d, world_o: f32, pose: &Pose) -> (Vector3d,
 /// offset at that time, turned by the object's rotation, about where it
 /// stands (Thistle Tea's animation route). The turned offset is added on
 /// each axis: so each of the Deeprun Tram's six cars, turned a quarter
-/// about z, is carried along y to the other station (decision 116).
+/// about z, is carried along y to the other station (decision 117).
 pub fn animation_position(
     frames: &[crate::game::data::world::AnimationFrame],
     ms: u32,
@@ -568,7 +568,7 @@ pub fn route_of(realm: &Realm, entry: u32) -> Option<&Route> {
 }
 
 /// A ship's round as a bot at a dock asks for it (`.debug transport
-/// schedule`, decision 114): where it is in its round now, and each stop
+/// schedule`, decision 115): where it is in its round now, and each stop
 /// with when it docks there and leaves. Every time is in milliseconds of
 /// the world's clock ([`crate::game::world_ms`], the clock the ship keeps
 /// and its create's path time tells): a wait is that many of the
@@ -636,7 +636,7 @@ pub fn schedule(data: &crate::game::data::GameData, route: &Route) -> Vec<String
 /// Where a passenger may stand on a ship of this display, in the ship's
 /// own frame (the place on deck a movement packet carries: x along the
 /// keel, z up from the ship's own place): a spot of open floor, read from
-/// the model's collision as the bake has it (decision 114).
+/// the model's collision as the bake has it (decision 115).
 /// `None` for a model whose deck isn't known.
 pub fn deck(display: u32) -> Option<Vector3d> {
     let (x, y, z) = match display {
