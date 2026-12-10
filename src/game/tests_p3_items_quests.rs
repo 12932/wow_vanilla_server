@@ -665,7 +665,7 @@ async fn the_quest_log_fields_and_failures() {
         p.journal.log = vec![
             crate::game::store::Logged {
                 quest: 30,
-                expires: crate::game::social::mail::now() + 600,
+                expires: quests::now() + 600,
                 ..Default::default()
             },
             crate::game::store::Logged {
@@ -1415,7 +1415,7 @@ async fn a_quest_is_shared_as_mangos_shares_it() {
     .await;
     let expires = on_map(&realm, move |m| {
         let p = m.players.get_mut(&ga).unwrap();
-        let expires = crate::game::social::mail::now() + 300;
+        let expires = quests::now() + 300;
         for (quest, expires) in [(90, expires), (91, 0), (92, 0)] {
             p.journal.add(crate::game::store::Logged {
                 quest,
@@ -1936,4 +1936,144 @@ async fn a_reward_is_all_or_nothing_and_cast_once() {
     assert_eq!(done, (true, 0, 2));
     assert!(!rewarded(&mut a, 62).await, "not twice");
     assert!(!on_map(&realm, blessed).await, "nor its spell again");
+}
+
+/// Scalding Mornbrew Delivery and the brew it gives and asks for, as the
+/// database has them: five minutes each.
+const MORNBREW_DELIVERY: u32 = 3364;
+const MORNBREW: u32 = 10_439;
+
+fn mornbrew_data() -> GameData {
+    let mut d = data();
+    let mut brew = item(MORNBREW, 1);
+    brew.class = 12;
+    brew.bonding = 4;
+    brew.max_count = 1;
+    brew.duration = 300;
+    d.items.insert(MORNBREW, brew);
+    let mut q = quest(MORNBREW_DELIVERY);
+    q.limit_time = 300;
+    q.source_item = MORNBREW;
+    q.source_item_count = 1;
+    q.required_items[0] = (MORNBREW, 1);
+    d.npc.quests.insert(MORNBREW_DELIVERY, q);
+    d.npc
+        .creature_starts
+        .get_mut(&GIVER)
+        .unwrap()
+        .push(MORNBREW_DELIVERY);
+    d
+}
+
+fn unix(t: std::time::SystemTime) -> i64 {
+    t.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+}
+
+/// A timed quest's log entry: its end, its slot's state and timer fields,
+/// and how many brews are carried.
+fn mornbrew(m: &Map, g: Guid) -> (i64, u32, u32, u32) {
+    let p = &m.players[&g];
+    let s = p.journal.slot_of(MORNBREW_DELIVERY).unwrap();
+    let (_, state, timer) = slot(m, g, s as u16);
+    (p.journal.log[s].expires, state, timer, count(m, g, MORNBREW))
+}
+
+/// A timed quest's time is the world's, as its item's is: with the world
+/// at fifty times real time, Scalding Mornbrew Delivery fails five minutes
+/// of the world's after it was taken (six seconds of the machine's), not
+/// five of the machine's, and the brew goes with it. Its slot's timer is
+/// the machine's time of day that will be.
+#[tokio::test]
+async fn a_timed_quest_runs_at_the_worlds_speed() {
+    const SPEED: f64 = 50.0;
+    assert!(
+        crate::clock::start_at(SPEED),
+        "the clock was looked at before the test set its speed"
+    );
+    let realm = harness::realm_with(mornbrew_data());
+    let mut a = Client::connect(&realm, "A");
+    let g = a.enter("Alice", Race::Human, Class::Warrior).await;
+    a.sees(giver()).await;
+    let began = crate::clock::now();
+    let world = unix(crate::clock::system_now());
+    let wall = unix(std::time::SystemTime::now());
+    accept(&a, MORNBREW_DELIVERY).await;
+    in_log(&realm, g, MORNBREW_DELIVERY).await;
+    let (expires, _, timer, brews) = on_map(&realm, move |m| mornbrew(m, g)).await;
+    // Taken within the harness's wait of asking, at the latest.
+    let late = harness::WAIT.as_secs() as i64;
+    assert!(
+        (world + 300..world + 300 + late * SPEED as i64).contains(&expires),
+        "five minutes of the world's: {} s after it was asked for",
+        expires - world
+    );
+    assert!(
+        (wall + 6..wall + 6 + late).contains(&i64::from(timer)),
+        "told as six seconds of the machine's: {} s after it was asked for",
+        i64::from(timer) - wall
+    );
+    assert_eq!(brews, 1);
+    // Within the harness's twenty real seconds, where five minutes of the
+    // machine's never would be.
+    a.wait_for("SMSG_QUESTUPDATE_FAILEDTIMER", |m| match m {
+        ServerOpcodeMessage::SMSG_QUESTUPDATE_FAILEDTIMER(f) => {
+            (f.quest_id == MORNBREW_DELIVERY).then_some(())
+        }
+        _ => None,
+    })
+    .await;
+    // To the second, as the log keeps its end.
+    let took = crate::clock::since(began);
+    assert!(took >= Duration::from_secs(299), "failed after {took:?}");
+    let (_, state, timer, _) = on_map(&realm, move |m| mornbrew(m, g)).await;
+    assert_eq!((state & FAILED, timer), (FAILED, 1));
+    until(&realm, "the brew gone", move |m| {
+        (count(m, g, MORNBREW) == 0).then_some(())
+    })
+    .await;
+}
+
+/// A timed quest's time runs while its player is away, its end kept with
+/// the character. The world's clock starts at the machine's with each run
+/// and gets ahead of it at a speed above 1, so an end kept from a faster
+/// run is hours off in the next: at the login it is cut to the quest's
+/// whole time from now.
+#[tokio::test]
+async fn a_timed_quest_kept_has_at_most_its_whole_time() {
+    let realm = harness::realm_with(mornbrew_data());
+    let mut a = Client::connect(&realm, "A");
+    let g = a.enter("Alice", Race::Human, Class::Warrior).await;
+    a.sees(giver()).await;
+    accept(&a, MORNBREW_DELIVERY).await;
+    in_log(&realm, g, MORNBREW_DELIVERY).await;
+    let (taken, ..) = on_map(&realm, move |m| mornbrew(m, g)).await;
+    let relog = async |a: Client| {
+        a.disconnect();
+        harness::offline(&realm, g).await;
+        realm.store.flush().await;
+        let mut a = Client::connect(&realm, "A");
+        a.login(g).await;
+        let kept = until(&realm, "back", move |m| {
+            m.players.contains_key(&g).then(|| mornbrew(m, g))
+        })
+        .await;
+        (a, kept)
+    };
+    let (a, (expires, _, timer, _)) = relog(a).await;
+    assert_eq!((expires, i64::from(timer)), (taken, taken), "its end kept");
+    // Two hours on: what five minutes at 25 times real time leave it.
+    on_map(&realm, move |m| {
+        let p = m.players.get_mut(&g).unwrap();
+        let s = p.journal.slot_of(MORNBREW_DELIVERY).unwrap();
+        p.journal.log[s].expires += 7_200;
+    })
+    .await;
+    let before = quests::now();
+    let (_a, (expires, state, timer, _)) = relog(a).await;
+    assert!(
+        (before + 300..=quests::now() + 300).contains(&expires),
+        "{} s left",
+        expires - before
+    );
+    assert_eq!((state & FAILED, i64::from(timer)), (0, expires));
 }

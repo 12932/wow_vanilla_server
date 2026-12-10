@@ -322,7 +322,8 @@ pub struct Logged {
     pub failed: bool,
     /// The quest's reputation objective is met.
     pub rep_met: bool,
-    /// A timed quest's end, in Unix seconds; 0 for none.
+    /// A timed quest's end, in Unix seconds of the world's clock
+    /// (`quests::now`); 0 for none.
     #[serde(default)]
     pub expires: i64,
 }
