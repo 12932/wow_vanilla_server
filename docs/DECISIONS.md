@@ -1242,7 +1242,8 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
       (Garrick Padfoot, Grik'nir the Cold, Sarkoth, Chief Sharptusk Thornmantle are rank 0); summons, pets, owned
       units and anything without a world spawn; copies (instance maps). Exempt kills don't count in the pocket.
       *Since 2026-12-10* a named creature is exempt from the kill rate only: a crowd waiting on it hastens it
-      (next).
+      (next). A named creature is also one its pool keeps one of up, and a rank listed in `named_ranks` (none by
+      default) no longer keeps one from the named rule ("Past the starting areas", below).
     - **Named creatures, by the crowd waiting on them** (2026-12-10; `feat/named-respawn`): your request: "We need to
       add faster respawn logic to single spawn named targets. Lets make it based on time until combat from spawning,
       or maybe based on players waiting around. If theres 6+ players around make them respawn after 15 seconds. Just
@@ -1293,8 +1294,91 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
       Since 2026-12-10 it adds the named creature whose home is nearest the GM: how far off, the living players
       within `named_yards` of it, and whether its death now would be hastened.
     - **Where the area comes from:** the navmesh (or the terrain tiles) at the spawn's place, kept per spawn once
-      given; without either on a continent, what the map last worked out of the creature's or object's place, if
-      anything. So a server without its navmesh and terrain has hyperspawn only where that is known.
+      given, its zone with it; without either on a continent, what the map last worked out of the creature's or
+      object's place, if anything. So a server without its navmesh and terrain has hyperspawn only where that is
+      known.
+    - **Past the starting areas** (2026-12-10; `feat/supply`; the integrator's call for the goal of level 23, made
+      while you were away and yours to override): forty bots going on from level 6 to 22 quest in fourteen zones
+      (Elwynn Forest 12, Westfall 40, Redridge Mountains 44, Loch Modan 38, Dun Morogh 1, Teldrassil 141, Darkshore
+      148, Ashenvale 331, Stonetalon Mountains 406, Durotar 14, the Barrens 17, Mulgore 215, Tirisfal Glades 85,
+      Silverpine Forest 130) and wait on respawns there: by the inventory's model the spawns of 42 of their 243
+      creature objectives take two hours or more to give forty their kills. **Your first choice stands: the
+      defaults are the starting subzones.** The keys become able to cover the chains' zones, and a load test's run
+      sets them. A server that sets nothing is as it was, but for what a pool keeps up (below).
+      - **`zones`** (none by default): a spawn is taken by its zone as well as by `areas`. The zone is the one
+        `world::zone_and_area` gives the spawn's place, kept per spawn with its area: the navmesh's, else its
+        area's own in `AreaTable`; the terrain's where the navmesh has none. Fourteen ids stand for the zones' 366
+        areas, the ground the navmesh gives a zone's own id among them: with `zones = [12, 14]` the deep ends of
+        Echo Ridge Mine and of the Burning Blade Coven are taken, Yarrog without `named_also`. A zone listed and
+        no area leaves hyperspawn on. Not built: an `everywhere` switch (the cities, the zones of level 60 and
+        every vendor of one spawn with it), and the 366 ids in `areas` (a list no one can check).
+      - **One a pool keeps one of up is a named creature.** Five of the chains' single targets have three or four
+        spawn rows and a pool that keeps one of them up (`pool_creature_template`, limit 1: Lakota'mani 3474,
+        Owatanka 3473 and Gazz'uz 3204 at four places, Baron Longshore 3467 and Lady Sathrah 7319 at three);
+        Hogger (448) has five. By its rows such a template was no named creature but the kill rate's, each place
+        a spawn of its pocket, and its crowd the players about a place it might not come back to. Now a template
+        whose every spawn is of the one root pool, that pool keeping one spawn up at the most, is named as one of
+        a single spawn is (`pools::Upkeep::one_up`). Each of the pool's places is a home of its: **its crowd is
+        the living players within `named_yards` of any of them**, each counted once, at its death or while it
+        waits. The alternative, the place it fell at alone, counts a band gone on to the next place as gone.
+        **The pool still picks where it comes back** (Lakota'mani's places are 180 to 500 yards apart): going
+        round them is the bots'. `.hyperspawn` names it by the nearest of its places, and says how many it has.
+      - **`named_ranks`** (none by default): the ranks (1 elite, 2 rare elite, 3 boss, 4 rare) whose named
+        creatures the named rule takes. A rank keeps a creature from the kill rate as it did, listed or not, and
+        from the named rule unless listed. `[1]` takes Vagash (1388) and Besseleth (11921), of one spawn each, and
+        Hogger at his pool's five places. A quest giver and a script's creature stay exempt whatever is listed:
+        The Threshwackonator 4100 (6669, elite, `npc_threshwackonator`) keeps its 275 s. The census holds the
+        named of every rank and the rank is asked at the death, so the key is live with no recount. Why none by
+        default: a rare back in 15 s for a few players is a source of loot.
+      - **A pocket counts a pool by what it keeps up** (`pools::Upkeep`). A pocket's spawns were its spawn rows,
+        and a pool's rows are places, not creatures. Each pooled row now counts the share of the time its pool
+        has it up: the limit over the members a pool may pick, a pool of one by its members' chances, a pool of
+        pools through its children, an event's spawns only while it is on (the census is dropped when an event
+        changes what a pool picks from). Tirisfal's Doom Weed is 50 rows and 9 up: its uses a minute and its
+        players, per spawn, read 5.6 times too low. A pocket counts no less than one spawn for its kill rate and
+        its crowd (a third of a spawn is a whole creature to its killer). **This changes the starting areas at
+        the defaults**, for four quest objects (no creature there is pooled; by the terrain's areas): Milly's
+        Harvest 40 rows, 18 up; Equipment Boxes 21, 9; Hyacinth Mushrooms 68, 32; Moonpetal Lilies 20, 9. Their
+        pockets count under half what they did, so they hasten from under half the use and half the crowd. No
+        run has measured it.
+      - **The census is read where it is.** Each kill counted cloned the map's pocket counts of creatures, each
+        quest object used those of objects (a hash map of the continent's pockets), to be free of the map's
+        borrow; `factor_of` reads them in place.
+      - **Two defects of wvs's own that the pools' tests found, fixed here.** A hastened creature come back
+        beside its corpse left `by_spawn` pointing at the corpse: its pool, picking that place again, found it
+        taken and put nothing out, and one of a pool that keeps one up was then gone until a restart
+        (`ai::respawn_as`; no creature of the starting areas is pooled, so it had not shown). And
+        `professions::respawn_nodes` took every respawn due off its list before a pool had picked for the first:
+        two of a pool due in the one update left it one over its limit, each time.
+      - **The fourteen zones on the navmesh** (`tests_hyperspawn_zones`, extended, a test a zone): the creatures
+        and objects of the objectives the written guides complete in each zone (324 creature templates and 69
+        objects; an item more than eight kinds of creature drop left out), each spawn's place asked of the navmesh
+        as hyperspawn asks. Of 9,942 quest spawns on the zones' ground the navmesh puts **two** outside their
+        zone: Leper Gnomes (1211) at Gnomeregan's gate, which it gives Gnomeregan (721). It has no area for one
+        (Darkshore's; the terrain's is used). Of the same templates, off their zones' ground and in none of the
+        fourteen: eleven of Mulgore's plains beasts at the foot of Thunder Bluff, which the navmesh and the
+        terrain both give the city (1638); five Palemane Skinners (2950) in Palemane Rock, where neither has an
+        area, so nothing takes them; one Saltspittle Puddlejumper (3737) the spawns have on Winterspring's
+        ground. So the fourteen ids are the zones: no list of subzones is needed beside them.
+      - **What a run of forty should set** (a recommendation: no default is changed and no run was made):
+        `zones = [12, 40, 44, 38, 1, 141, 148, 331, 406, 14, 17, 215, 85, 130]`, `crowd_quiet = 0.1`,
+        `max_factor = 20.0`, `named_crowd = 3`, `named_ranks = [1]`, the rest as it is. The reasons are the
+        inventory's model with these keys in it (the time the spawns take to give forty their kills, each bot
+        its own, nobody travelling, summed over the 243 creature objectives: a model, not a measurement). As it
+        is, 277 h. With the zones listed and five bots at an objective: 173 h at `crowd_quiet` 1.0 (five are no
+        crowd to the dozen spawns about a camp: 9.4, 12.5 and 15.5 at the quartiles), 72 h at 0.25, 39 h at 0.1;
+        with three there, 173, 148 and 63. At 0.1 one bot alone heats a camp of under ten spawns (a factor of 3
+        at five spawns): the sheet's 0.25 if the camps re-form on the bots. `named_crowd` 6 leaves a band of
+        five no crowd (175 h, 25 objectives over two hours); 3 holds with two of the five dead or behind (92 h;
+        74 h with the pools' creatures named, 72 h with the elites). `max_factor` 20 costs nothing with ten or
+        fewer at an objective (the crowd's cap is under it) and 21 h against 16 h with all forty at one; it
+        keeps a 390 s caster from coming back beside its looter in under 19.5 s. It caps the starting areas too
+        while it is set. One objective is outside the fourteen: Young Crocolisk Skins in the Wetlands (11), 16
+        minutes for forty as it is.
+      - **Not done**: no run of bots, so the model's hours are not measured, nor whether a camp hastened this
+        far kills more bots than it saves. A scripted elite (The Threshwackonator, 179 minutes for forty) and a
+        quest giver stay exempt. A pool's creature comes back where its pool picks, not where its crowd stands.
+        The shared tap and the personal chests (the inventory's other builds) are not this branch's.
 
 78. **`.durability off|on`, your design** (2026-10-22): a GM's (level 2) toggle for load tests, which mangos-classic
     hasn't. Off mends everything the character owns, free, by the repair-all's own loop (`vendor::mend`): worn,
