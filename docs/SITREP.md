@@ -5,6 +5,69 @@ fix the kobold's reach; focus on performance and robustness; write down every de
 review the code. [STATE.md](STATE.md) describes where wvs stands now. [DECISIONS.md](DECISIONS.md) keeps every
 question and decision in full; this page is the index.
 
+## The written routes of every starting area, unattended (2026-12-10): calls for you
+Your goal: the bots follow RestedXP's 1-6 guide in all six starting areas (`--route restedxp`), party up at a
+named target, the swing bug and the idle stall fixed; then, from the afternoon, faster turnaround (an offline leg
+walker, a run that starts at a guide line, a structured trace, the server's update cost). All of it is merged to
+master and pushed as it lands (peon 0.1.61 to 0.1.76, wvs 0.1.154 to 0.1.157 so far). You were away from the
+afternoon; every call below was made without you. Say which to change. This section is added to as work lands.
+
+**The server (wvs)**
+- **A creature's spell made for every level lands by its caster's level, by vmangos's rule** (decision 112, wvs
+  0.1.156). The points are multiplied by a level 1-63 warrior-class creature's melee damage at the caster's level
+  over that at the spell's level (`SpellCaster::CalculateSpellEffectValue`, read in vmangos's source; my first
+  formula, an exponential remembered from older mangos, was wrong and never merged). A level 3 Scarlet Initiate's
+  Fireball is 7-9, not 74-98. **It is server-wide**: 1,116 creature templates cast such a spell above its level
+  and now hit harder, x3.5 at level 60 (a Twilight Stonecaller's Fireball 221-297, was 64-86). The alternative
+  was to hold it to the starting areas. Sarkoth's Poison truncates to 0 a tick at level 4. wvs scales before a
+  caster's spell modifiers, vmangos after; no spell with the attribute has a modifier to tell them apart.
+- **A named creature of a starting area comes back 15 s after its death with 6 or more living players within
+  50 yd of its home** (`[hyperspawn] named_crowd`, `named_secs`, `named_yards`; decision 77 extended; wvs 0.1.155).
+  You offered "time until combat from spawning, or players waiting around": I took the players' count. My calls:
+  50 yd; 15 s on the game's clock; its corpse lies 30 s with its loot beside the new one; Yarrog Baneshadow added
+  by template (`named_also`), since the navmesh gives the deep end of his cave Durotar's own area id.
+- **A timed quest runs on the game's clock**, and a creature's tapped and lootable flags are sent again when a
+  group's roster changes (wvs 0.1.154).
+- **Hyperspawn's tuning is untouched.** With the deaths gone, waiting for quarry to come back is the largest
+  share of a bot's idle time (41% of Deathknell's waiting); I did not change `gain`, `max_factor` or the rest.
+- **The map's update cost** is under investigation by four agents (a 40-player run cannot go past 25x: the
+  continent's update costs about 1.5 ms of wall against a 2 ms budget, most of it walks of every creature on the
+  map each update; `event_ai::update_despawns` alone is a quarter). Whatever changes how often a step runs will
+  be listed here when it lands.
+
+**The bots (peon)**
+- **Grouping at a named target, in both modes** (0.1.72): bots after a quest's one-of-a-kind creature party up by
+  its spawn, up to five, and share the corpse. **They do not wait for band mates**: a 60 s wait would cut
+  Northshire's kills of Garrick from about 30 to 24 for forty bots, each standing idle to save kills nobody is
+  queueing for. Kills came to 0.6-0.85 a bot, not a fifth, because bots arrive about 100 s apart.
+- **The guides' words, as read** (0.1.65 on): `.money <X` skips a step while the character has less than X and
+  `.money >X` ends it once it has more; money "made in passing" is earned on the step it lapses with, by a class's
+  rule (`EarnFirst`); `.collect` at a vendor, `Buy` and `Stock` all mean "leave the vendor with this many, counting
+  what is carried"; profession steps are skipped (your call), out-of-zone legs and hearths followed (your call).
+  Each zone's own rules stand in `src/guide/written/<zone>.rs` with the guide's words they answer.
+- **The follower** (0.1.75): one quest of a step coming to nothing no longer fails the others; a trainer is gone
+  to after the step's turn-ins and 2 s more, and named spells not learned 10 s after the trip fail the step (this
+  10 s gave one false failure at a run's start and is being made to wait for the server's answer instead); a bot
+  under a step's level grinds instead of standing; a death with no place of its own is waited for (yards to the
+  healer - 150) / 7 seconds, 20 to 240, by the nearest spawn that would set on it; a step in the field is failed
+  after 1200 s without gain, 2400 s with five or more other bots held at the same line; deaths after a bot's
+  route is finished are counted apart.
+- **The quester** (0.1.76): a bot following a guide sells with full bags only at a vendor within 40 yd, or within
+  200 yd and nearer than what it hunts; with none near it throws away the least valuable thing it would sell
+  (this is behind a regression being fixed: a turn-in refused for full bags asked again every tick). A spawn a
+  bot got nowhere to is left out for its worker's bots for half an hour. Bots spread over a pool of quest objects,
+  and one that answers no use is left by all, twice as long each time. A bot goes up to an NPC that walks.
+- **What "passes" means** (my bars, for 40 bots over 10800 game seconds on the written route): 90% of each class
+  finishes; no step fails for more than 5% of a class, a deathskip that walks apart; deaths no more than 1.25
+  times the zone's default-mode baseline (Deathknell: one a bot, its baseline of 330 being a defect); the level
+  reached not under the baseline's. With 4 to 10 bots a class, one bot is over the 5%.
+- **Where the zones stand** (latest runs): Coldridge and Camp Narache finish 40 of 40 with 1 and 3 deaths and
+  fail only on one or a few bots' steps; Durotar finishes 40 of 40 but two Razor Hill quests are not taken (bots
+  judged arrived 6 yd under their givers); Shadowglen 35 of 40 (bots go under Aldrassil's ramp); Deathknell 14 of
+  40 with 4 deaths (the Equipment Boxes and the pace: warlocks end at level 4.4). Northshire passed before.
+- **How runs are made** changed in the afternoon: two run slots of 4 server and 4 bot cores (a run uses about
+  4 cores in all; they were 6 and 6), a third kept for performance measurements.
+
 ## Starting-zone deaths, overnight (2026-12-07): calls for you
 Your goal: drive the starting zones' deaths down, Northshire first, then the time to level 6. Work is on peon
 branch `fix/vendor-food` (on top of `feat/rogue-stealth`) and wvs `fix/hyperspawn-crowd`; nothing merged.
