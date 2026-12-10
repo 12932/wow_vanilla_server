@@ -159,6 +159,8 @@ mod tests_ghost;
 #[cfg(test)]
 mod tests_gifts;
 #[cfg(test)]
+mod tests_gm_cold;
+#[cfg(test)]
 mod tests_gm_durability;
 #[cfg(test)]
 mod tests_gm_ready;

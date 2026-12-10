@@ -2842,4 +2842,54 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        trainer has made it forget; in mangos, from memory, a tamed beast knows only its creature's spells and
        Growl is taught. Left as it is: a standing choice, and not what the drill found.
 
+129. **`.quest reward` turns a quest in with no one to turn it in to** (2026-12-10; `feat/cold-commands`, for
+     peon's cold checkpoints: a bot made as it would stand at a line of its guide, with no run to the line).
+     - `.quest reward <quest> [choice|none]`, a GM's as `.addquest` is (`gm_dev::needed_level`: a player is
+       told there is no such command), of the player selected or the GM. The quest is out of the log if it
+       was in it and among those rewarded, so what follows it is offered; the items it asked for are taken if
+       carried; its reward items, the choice named (from 1) among those it lets one choose, its money, the
+       spell it casts or teaches and its reputation are given. A quest never taken is rewarded as well: a
+       bot's guide turns in forty before a line, and each need not be taken first.
+     - **No experience**: the level is `.character level`'s and `.modify xp`'s, which say it outright; a
+       reward's experience on top would make it the sum of forty quests' and whatever order they came in.
+       No mail and no script either (a quest's ender does those, and there is none).
+     - **No room, no reward**: with no room for the items the quest isn't rewarded and says so ("No room for
+       the rewards of ..."), as an ender refuses; `none` rewards it without its items, for a quest whose
+       reward matters less than what follows it. The alternative, the items dropped silently, would leave a
+       bot without a weapon it was to choose and no word of it.
+     - A choice the quest hasn't is refused with how many it has; a second reward is "Already rewarded.".
+     - Tests: `tests_gm_cold::quest_reward_turns_a_quest_in_with_no_one_to_turn_it_in_to`,
+       `quest_reward_does_a_quest_never_taken_and_opens_what_follows`,
+       `quest_reward_refuses_a_choice_or_a_quest_there_isnt`,
+       `quest_reward_none_rewards_without_the_items_there_is_no_room_for`,
+       `a_player_has_none_of_the_cold_commands`.
+
+130. **`.quest complete` meets a logged quest's objectives, all or one** (2026-12-10; `feat/cold-commands`).
+     - `.quest complete <quest>`: every kill, cast and use counted, the items it asks for added if lacking,
+       its place explored or its event happened, a failed one unfailed; the client is told as it is by a
+       kill (`quests::check`). `.quest complete <quest> <objective 1-4> <count>`: one of its four counted
+       objectives at `count`, no more than it asks (a guide's `.complete 380,1,6`: six of ten, and the rest
+       after the line). An objective that is an item is `.additem`'s, which the quest counts as loot.
+     - Only a quest in the log ("Not in the log."): `.addquest` puts it there, and one command that did
+       both would complete a quest the log had no room for without saying so.
+     - Test: `tests_gm_cold::quest_complete_meets_a_logged_quests_objectives`.
+
+131. **`.bind`, `.debug taxi <node>` and `.modify xp`** (2026-12-10; `feat/cold-commands`).
+     - `.bind` binds the player selected, or the GM, where they stand, as an innkeeper does
+       (`npc::bind_home`: the bind point, `SMSG_BINDPOINTUPDATE`), with a Hearthstone if they carry none; not
+       in a dungeon's or a battleground's copy. Where they stand, not a place named: `.go` puts them there
+       first, and the bind is then of a place the server has stood them on, on a map it has loaded.
+     - `.debug taxi <node>` teaches one flight master's node (`npc::learn_node`); `.debug taxi` alone still
+       teaches all. A node the data hasn't is refused: a bot knows the nodes its guide had it learn, not
+       every one (a flight it shouldn't have yet is a way its guide never meant).
+     - `.modify xp <n>` gives experience (1 to 1,000,000) as a kill's would (`stats::give_xp`: the bar, and
+       the levels it comes to), so a bot stands a part of the way into its level. It adds, as `.modify
+       money` does; the level set first (`.character level`, which empties the bar) makes it exact.
+     - None changes who may say a command or what the server listens on: handlers alone, behind the gate
+       the others have.
+     - Tests: `tests_gm_cold::bind_binds_where_the_player_stands_and_gives_a_hearthstone`,
+       `debug_taxi_with_a_node_teaches_that_one`, `modify_xp_fills_the_bar_and_levels`,
+       `a_player_has_none_of_the_cold_commands`; `quest` and `bind` are among the commands the chaos tests
+       say (`tests_robust::GM_COMMANDS`).
+
 ## Left for later, and why

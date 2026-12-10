@@ -14,13 +14,13 @@ use crate::game::fields::*;
 use crate::game::guid;
 use crate::game::map::{Map, MapKey};
 
-pub const HELP: &str = ".additem <item> [count], .addquest <quest>, .learn <spell>, .unlearn <spell>, \
+pub const HELP: &str = ".additem <item> [count], .addquest <quest>, .quest complete <quest> [<objective 1-4> <count>], .quest reward <quest> [choice|none], .bind, .learn <spell>, .unlearn <spell>, \
 .character level <n>, .character spells, .gear [green|blue|raid [1|2]] [tank|healer|caster|dps] [shield|2h|dual|offhand] [dagger|sword|mace|axe|fist|staff|polearm] (raid: damage dealers in the tier's loot with hit, others their tier set), .gear enchant <slot> <enchantment>, .pet [creature], .damage <n>, .kill, .respawn [radius], .ready [save|load], .move [x y z], .threat, .guid, .pos, \
-.modify hp|mana|rage|energy|money|speed <n>, .rested [n], .start, .talents reset|learn <talent>[:<ranks>] ..., .tgm [on|off], .god [on|off], .durability [off|on], .infinitemana [on|off] (.thereisnospoon), \
+.modify hp|mana|rage|energy|money|speed|xp <n>, .rested [n], .start, .talents reset|learn <talent>[:<ranks>] ..., .tgm [on|off], .god [on|off], .durability [off|on], .infinitemana [on|off] (.thereisnospoon), \
 .weather fine|rain|snow|storm [0..1] [permanent]|auto, .instance info|reset|switch <id>|raid-reset <map>|data [field], \
 .bg join <warsong|arathi|alterac>|start|info|leave, .mail <name> <text>, .debug cooldowns|durability <percent>|\
 events [start|stop <id>]|explore|position [guid]|professions|reputation [<faction>|add|set <faction> <n>|war <faction> on|off|find <name>]|\
-skill <id> <value>|skills|spells|taxi|transport [list|schedule [entry]]|random equipment, .event list [all]|start <id>|stop <id>|<id>, .record [on [name]|off|mark <text>]";
+skill <id> <value>|skills|spells|taxi [node]|transport [list|schedule [entry]]|random equipment, .event list [all]|start <id>|stop <id>|<id>, .record [on [name]|off|mark <text>]";
 
 /// The level a command here needs, if it is one of these: looking is for
 /// moderators, the rest for game masters.
@@ -28,12 +28,11 @@ pub fn needed_level(name: &str) -> Option<u8> {
     use crate::accounts::{GAME_MASTER, MODERATOR};
     Some(match name {
         "guid" | "pos" | "threat" => MODERATOR,
-        "additem" | "addquest" | "learn" | "unlearn" | "character" | "gear" | "pet" | "damage"
-        | "kill" | "respawn" | "move" | "modify" | "rested" | "talents" | "tgm" | "god"
-        | "weather" | "instance" | "bg" | "battleground" | "mail" | "debug" | "invasion"
-        | "event" | "durability" | "infinitemana" | "thereisnospoon" | "ready" | "record" => {
-            GAME_MASTER
-        }
+        "additem" | "addquest" | "quest" | "bind" | "learn" | "unlearn" | "character" | "gear"
+        | "pet" | "damage" | "kill" | "respawn" | "move" | "modify" | "rested" | "talents"
+        | "tgm" | "god" | "weather" | "instance" | "bg" | "battleground" | "mail" | "debug"
+        | "invasion" | "event" | "durability" | "infinitemana" | "thereisnospoon" | "ready"
+        | "record" => GAME_MASTER,
         _ => return None,
     })
 }
@@ -43,6 +42,8 @@ pub fn command(map: &mut Map, g: Guid, name: &str, args: &[&str]) -> Option<Opti
     Some(match name {
         "additem" => additem(map, g, args),
         "addquest" => addquest(map, g, args),
+        "quest" => quest(map, g, args),
+        "bind" => bind(map, g, args),
         "learn" => learn(map, g, args, true),
         "unlearn" => learn(map, g, args, false),
         "character" => character(map, g, args),
@@ -249,6 +250,193 @@ fn addquest(map: &mut Map, g: Guid, args: &[&str]) -> Option<String> {
     }
     crate::game::map::quests::check(map, to, quest);
     Some(format!("Added {title}."))
+}
+
+const QUEST_USAGE: &str = "Usage: .quest complete <quest_id> [<objective 1-4> <count>] | \
+.quest reward <quest_id> [choice|none]";
+
+/// `.quest complete <quest> [<objective> <count>]` and `.quest reward
+/// <quest> [choice|none]`: a quest of the selected player's, or the GM's, made
+/// as far along as one played to there has it, with no one played (peon's
+/// cold checkpoints make bots as they would stand at a guide's line).
+fn quest(map: &mut Map, g: Guid, args: &[&str]) -> Option<String> {
+    let (Some(what), Some(id)) = (args.first(), num::<u32>(args.get(1))) else {
+        return Some(QUEST_USAGE.into());
+    };
+    let data = map.realm.data.clone();
+    let Some(q) = data.npc.quests.get(&id) else {
+        return Some(format!("No quest {id}."));
+    };
+    let to = player_target(map, g);
+    match (*what, &args[2..]) {
+        ("complete", []) => quest_complete(map, to, q, None),
+        ("complete", [objective, count]) => {
+            match (objective.parse::<usize>(), count.parse::<u32>()) {
+                (Ok(objective @ 1..=4), Ok(count)) => {
+                    quest_complete(map, to, q, Some((objective - 1, count)))
+                }
+                _ => Some(QUEST_USAGE.into()),
+            }
+        }
+        ("reward", []) => quest_reward(map, to, q, None, true),
+        ("reward", ["none"]) => quest_reward(map, to, q, None, false),
+        ("reward", [choice]) => match choice.parse::<usize>() {
+            Ok(choice @ 1..=6) => quest_reward(map, to, q, Some(choice - 1), true),
+            _ => Some(QUEST_USAGE.into()),
+        },
+        _ => Some(QUEST_USAGE.into()),
+    }
+}
+
+/// A quest in the log with its objectives met: every kill, cast and use
+/// counted, the items it asks for carried, its place explored or event
+/// happened; or one of its four counted objectives at `count`, no more
+/// than it asks. The items of a quest partly done are `.additem`'s.
+fn quest_complete(
+    map: &mut Map,
+    to: Guid,
+    q: &crate::game::data::npc::Quest,
+    one: Option<(usize, u32)>,
+) -> Option<String> {
+    let p = map.players.get_mut(&to)?;
+    let Some(slot) = p.journal.slot_of(q.id) else {
+        return Some("Not in the log.".into());
+    };
+    if let Some((objective, count)) = one {
+        let (target, needed) = q.required_kills[objective];
+        if target == 0 {
+            return Some(format!(
+                "{} counts nothing as objective {}.",
+                q.title,
+                objective + 1
+            ));
+        }
+        let count = count.min(needed);
+        p.journal.log[slot].kills[objective] = count;
+        crate::game::map::quests::check(map, to, q.id);
+        return Some(format!(
+            "{}: objective {} at {count} of {needed}.",
+            q.title,
+            objective + 1
+        ));
+    }
+    let l = &mut p.journal.log[slot];
+    l.failed = false;
+    for (i, (target, needed)) in q.required_kills.iter().enumerate() {
+        if *target != 0 {
+            l.kills[i] = *needed;
+        }
+    }
+    if q.needs_event() {
+        l.explored = true;
+    }
+    let lacks: Vec<(u32, u32)> = q
+        .required_items
+        .iter()
+        .filter(|(item, _)| *item != 0)
+        .map(|(item, needed)| (*item, needed.saturating_sub(p.count_of(*item))))
+        .filter(|(_, lacks)| *lacks > 0)
+        .collect();
+    for (item, lacks) in lacks {
+        if let Err(e) = crate::game::map::inventory::add_item(map, to, item, lacks, true) {
+            crate::game::map::quests::check(map, to, q.id);
+            return Some(format!("No room for what {} asks for: {e:?}.", q.title));
+        }
+    }
+    crate::game::map::quests::check(map, to, q.id);
+    Some(format!("Completed {}.", q.title))
+}
+
+/// A quest turned in with no one to turn it in to: out of the log if it
+/// was in it and among those rewarded, so what follows it is offered; the
+/// items it asked for taken if carried; its reward items, the `choice`
+/// among those it lets one choose, its money, the spell it casts or
+/// teaches and its reputation given. No experience (the level is
+/// `.character level`'s and `.modify xp`'s), mail or script. Without
+/// `items` (`none`) none of its items is given: all the rest is, whatever
+/// room the bags have.
+fn quest_reward(
+    map: &mut Map,
+    to: Guid,
+    q: &crate::game::data::npc::Quest,
+    choice: Option<usize>,
+    items: bool,
+) -> Option<String> {
+    let data = map.realm.data.clone();
+    let p = map.players.get(&to)?;
+    if p.journal.rewarded.contains(&q.id) {
+        return Some("Already rewarded.".into());
+    }
+    let mut given: Vec<(u32, u32)> = q
+        .rewards
+        .iter()
+        .filter(|(item, _)| items && *item != 0)
+        .map(|(item, n)| (*item, (*n).max(1)))
+        .collect();
+    if let Some(choice) = choice {
+        let choices: Vec<(u32, u32)> = q
+            .choice_rewards
+            .iter()
+            .copied()
+            .filter(|(item, _)| *item != 0)
+            .collect();
+        let Some((item, n)) = choices.get(choice) else {
+            return Some(format!("{} has {} to choose from.", q.title, choices.len()));
+        };
+        given.push((*item, (*n).max(1)));
+    }
+    if crate::game::map::inventory::plan_change(p, &data, &[], &given).is_err() {
+        return Some(format!("No room for the rewards of {}.", q.title));
+    }
+    for (item, needed) in q.required_items.iter().filter(|(item, _)| *item != 0) {
+        crate::game::map::quests::take_items(map, to, *item, *needed, false);
+    }
+    for (item, n) in &given {
+        let _ = crate::game::map::inventory::add_item(map, to, *item, *n, true);
+    }
+    let p = map.players.get_mut(&to)?;
+    let after = i64::from(p.money()) + i64::from(q.reward_money);
+    p.set_money(after.clamp(0, i64::from(u32::MAX)) as u32);
+    if let Some(slot) = p.journal.slot_of(q.id) {
+        p.journal.clear(slot);
+    }
+    p.journal.rewarded.insert(q.id);
+    crate::game::map::quests::refresh_log(p, &data);
+    let cast = if q.reward_spell_cast != 0 {
+        q.reward_spell_cast
+    } else {
+        q.reward_spell
+    };
+    if cast != 0 {
+        crate::game::map::spells::cast_triggered(map, to, cast, Some(to));
+    }
+    crate::game::map::reputation::quest_rewarded(map, to, q);
+    crate::game::map::spell_areas::reconcile(map, to);
+    Some(format!("Rewarded {}.", q.title))
+}
+
+/// The innkeeper's Hearthstone.
+const HEARTHSTONE: u32 = 6948;
+
+/// `.bind`: the selected player, or the GM, bound where they stand, as an
+/// innkeeper binds them, with a Hearthstone if they carry none; not in a
+/// dungeon's or battleground's copy, as an innkeeper's.
+fn bind(map: &mut Map, g: Guid, args: &[&str]) -> Option<String> {
+    if !args.is_empty() {
+        return Some("Usage: .bind".into());
+    }
+    let key = map.key;
+    let kind = crate::game::instances::instance_type(&map.realm, key.map);
+    if key.instance != 0 || matches!(kind, 1..=4) {
+        return Some("No home in an instance.".into());
+    }
+    let to = player_target(map, g);
+    let lacks = map.players.get(&to)?.count_of(HEARTHSTONE) == 0;
+    crate::game::map::npc::bind_home(map, to, to);
+    if lacks && map.realm.data.item(HEARTHSTONE).is_some() {
+        let _ = crate::game::map::inventory::add_item(map, to, HEARTHSTONE, 1, true);
+    }
+    Some("Bound here.".into())
 }
 
 fn learn(map: &mut Map, g: Guid, args: &[&str], learn: bool) -> Option<String> {
@@ -1960,7 +2148,7 @@ fn pos(map: &Map, g: Guid) -> Option<String> {
 
 fn modify(map: &mut Map, g: Guid, args: &[&str]) -> Option<String> {
     let (Some(what), Some(value)) = (args.first(), float(args.get(1))) else {
-        return Some("Usage: .modify hp|mana|rage|energy|money|speed <value>".into());
+        return Some("Usage: .modify hp|mana|rage|energy|money|speed|xp <value>".into());
     };
     let to = player_target(map, g);
     let p = map.players.get_mut(&to)?;
@@ -1982,6 +2170,16 @@ fn modify(map: &mut Map, g: Guid, args: &[&str]) -> Option<String> {
         "money" => {
             let money = (i64::from(p.money()) + value as i64).clamp(0, i64::from(u32::MAX));
             p.set_money(money as u32);
+        }
+        // Experience gained, with the levels it comes to: `.character
+        // level` leaves a level's bar empty, and this fills it.
+        "xp" => {
+            if !(1.0..=1_000_000.0).contains(&value) {
+                return Some("Experience goes from 1 to 1000000.".into());
+            }
+            crate::game::map::stats::give_xp(map, to, value as u32, None);
+            let level = map.players.get(&to)?.level();
+            map.realm.registry.set_level(to, level);
         }
         "speed" => {
             if !(0.1..=10.0).contains(&value) {
@@ -2568,6 +2766,23 @@ fn debug(map: &mut Map, g: Guid, args: &[&str]) -> Option<String> {
                 }
             }
             Some("Every flight path known.".into())
+        }
+        // One node, as its flight master teaches it when first spoken to.
+        ["taxi", node] => {
+            let Some(node) = node
+                .parse::<u32>()
+                .ok()
+                .filter(|n| data.npc.taxi_nodes.contains_key(n))
+            else {
+                return Some("Usage: .debug taxi [node], a flight master's node".into());
+            };
+            let to = player_target(map, g);
+            let p = map.players.get_mut(&to)?;
+            crate::game::map::npc::learn_node(&mut p.row.state.taxi_mask, node);
+            Some(format!(
+                "Flight path {node} known: {}.",
+                data.npc.taxi_nodes[&node].name
+            ))
         }
         ["position"] => {
             let t = selected(map, g);
