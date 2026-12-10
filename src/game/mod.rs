@@ -1397,6 +1397,8 @@ mod tests_talents_paladin_shaman;
 #[cfg(test)]
 mod tests_talents_server;
 #[cfg(test)]
+mod tests_tame_beast;
+#[cfg(test)]
 mod tests_taming;
 #[cfg(test)]
 mod tests_terrain;

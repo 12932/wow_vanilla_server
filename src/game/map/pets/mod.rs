@@ -564,12 +564,14 @@ pub fn effect_by(
     }
     match e.effect {
         3 if s.id == SPELL_TAME_BEAST_TICK => {
-            crate::game::map::spells::cast_triggered(
-                map,
-                caster,
-                SPELL_TAME_BEAST_TAME,
-                Some(target),
-            );
+            if let Some((hunter, beast)) = hunter::taming(map, caster) {
+                crate::game::map::spells::cast_triggered(
+                    map,
+                    hunter,
+                    SPELL_TAME_BEAST_TAME,
+                    Some(beast),
+                );
+            }
         }
         3 if s.id == rods::SPELL_DESPAWN_CASTER => rods::despawn(map, caster),
         EFFECT_TAME_CREATURE => hunter::tame(map, caster, target, s.id),
