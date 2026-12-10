@@ -2572,7 +2572,7 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        `the_routes_taming_quests_are_walked`, `the_routes_summoned_targets_are_walked` and
        `the_routes_escorts_and_stands_are_walked`; `the_demon_seed` and `vorsha_the_lasher` failed before the two
        changes and pass with them.
-113. **A quest object opened by its lock is used, not looted** (2026-12-10; `feat/quests-fixes`, from the bots'
+119. **A quest object opened by its lock is used, not looted** (2026-12-10; `feat/quests-fixes`, from the bots'
      route: Plundering the Plunderers, 2381, could not be done). The Jewel of the Southsea (123462) is a quest
      object (a goober) behind a lock that takes Lockpicking, so a rogue casts Pick Lock at it. wvs sent whatever
      a cast opened to a loot window, and read the Jewel's second data field, its quest (2381), as a loot table:
@@ -2592,7 +2592,7 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
      - **Not done**: a goober with a lock is still used by hand whatever its lock, as vmangos uses it
        (`PlayerCanUse` looks at a door's lock alone).
 
-114. **Polly eats the E.C.A.C.** (2026-12-10; `feat/quests-fixes`, the same quest). The Jewel's event brings Polly
+120. **Polly eats the E.C.A.C.** (2026-12-10; `feat/quests-fixes`, the same quest). The Jewel's event brings Polly
      (7167, level 50) five seconds on, and the rogue feeds her the E.C.A.C. (7970): spell 9976, a dummy at Polly
      alone (`spell_script_target`). wvs had nothing for it. What made a Polly Jr. here was Polly's EventAI row
      (716702, Summon Polly Jr. as a fight starts), Polly staying: a level 50 on a rogue of 16.
@@ -2619,7 +2619,7 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        gives nothing for thirteen seconds after the quest is taken (its start script takes his quest giver
        flag): the data's, and a bot back sooner waits.
 
-115. **Mission: Possible But Not Probable, the tower's moves** (2026-12-10; `feat/quests-fixes`, from the bots'
+121. **Mission: Possible But Not Probable, the tower's moves** (2026-12-10; `feat/quests-fixes`, from the bots'
      route: 2478 could not be done). vmangos's `npc_mission_possible_but_not_probable`
      (`scripts/kalimdor/the_barrens/the_barrens.cpp`, read in the source) is one `SpellHit` on four templates:
      hit by a rogue's move, the creature casts a spell on itself.
@@ -2648,7 +2648,7 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        the update between, which I could not run vmangos to see. An Ambush hurts first, and its kill counts;
        the bots' guide says Ambush, and the walk does as it says. Yours to say if the move itself should tap.
 
-116. **A script that an EventAI action starts waits for the map's scripts** (2026-12-10; `feat/quests-fixes`,
+122. **A script that an EventAI action starts waits for the map's scripts** (2026-12-10; `feat/quests-fixes`,
      the same quest). Taskmaster Fizzule (7233) is an enemy until two flares and a salute. His first event (hit
      by the Flare Gun's spell in phase 0) sets his immunity and starts generic script 723301, which sets phase
      1; his second (the same spell, in phase 1) makes him a friend. wvs ran the started script inside the
@@ -2672,7 +2672,7 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        their lungs, the lookouts turned to slush, Gallywix decimated and his head taken, his lockbox picked,
        Shenthul's reward).
 
-117. **Body and Heart was never broken; its walk was** (2026-12-10; `feat/quests-fixes`, from the bots' route:
+123. **Body and Heart was never broken; its walk was** (2026-12-10; `feat/quests-fixes`, from the bots' route:
      6001 and 6002 stood among the unwalked quests, "the Lunaclaw Spirit shows no gossip menu"). The Lunaclaw
      Spirit (creature 12144) has no spawn: it is what Lunaclaw's death leaves. The walk of every gossip script
      looks for a spawn of the entry and found a game object numbered 12144 (a Twilight Tome), which has no menu.
