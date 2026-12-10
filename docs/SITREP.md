@@ -9,7 +9,7 @@ question and decision in full; this page is the index.
 Your goal: the bots follow RestedXP's 1-6 guide in all six starting areas (`--route restedxp`), party up at a
 named target, the swing bug and the idle stall fixed; then, from the afternoon, faster turnaround (an offline leg
 walker, a run that starts at a guide line, a structured trace, the server's update cost). All of it is merged to
-master and pushed as it lands (peon 0.1.61 to 0.1.81, wvs 0.1.154 to 0.1.158 so far). You were away from the
+master and pushed as it lands (peon 0.1.61 to 0.1.84, wvs 0.1.154 to 0.1.159 so far). You were away from the
 afternoon; every call below was made without you. Say which to change. This section is added to as work lands.
 
 **Your newer goal (midday): level 1 to about 23 for every race and class**, quest behaviour and speedrun tactics
@@ -18,9 +18,58 @@ on the way, speed iterated on, wvs added to as needed, up to 24 agents. My readi
 (six chains of guides: human, dwarf and gnome, night elf, orc and troll, tauren, undead; 40 race and class
 combinations; the era route, not the hardcore or season variants). Level 23 itself is past the free guides: the
 last level or two would be grinding or a route of my own, a call I have not made yet. Twelve read-only agents are
-taking stock first (one sheet a chain, the guide language's unread forms, the server's travel, quest mechanics
-and supply for forty bots past the starting areas, the bots' architecture and class kits); the staged plan and
-each call in it will be listed here.
+took stock first (one sheet a chain, the guide language's unread forms, the server's travel, quest mechanics
+and supply for forty bots past the starting areas, the bots' architecture and class kits).
+
+**The road to level 23: what the stock-taking found, and my calls** (afternoon; say which to change)
+- **Size.** 28 guides are the era route (5,900 raw steps, 8 times what the bots follow today), nine kinds of
+  chain for the 40 race and class combinations, 564 quests. No guide past a 1-6 one resolves yet: there is no
+  chain in the code, the worker is one map and one box, and a bot cannot bind at an inn, learn or take a
+  flight, send an area trigger, choose a gossip option, ride a boat, take a quest from an object (51 quests),
+  follow an escort (13) or tame a pet.
+- **The route** (my calls): the era route at 1x, softcore, **no auction house** (`#ssf` over `#ah`), **no
+  dungeons** (the guides' `.dungeon X` steps are the dungeon players' side; 42 quests sit only on them), solo
+  where the guide offers `.group`; profession steps skipped as before, but weapon masters and pet trainers are
+  not professions and are followed. A character's chain is read from the guides' own `#next` lines (the first
+  name that fits it); `11-12 Voidwalker Quest` is the fast-rate route and nobody's at 1x.
+- **Supply decides the speed.** Forty bots of one chain starve on respawns: the spawns' own floor is 77 to 134
+  hours a chain, 52 objectives hang on one creature (Glowing Soul Gem: 400 minutes for forty). Shared in
+  parties of five (wvs already shares kill credit and quest drops in a party within 74 yd) it is 16 to 25
+  hours. **My call: the bots travel in bands of five past level 6, and the server's defaults do not change;**
+  instead `[hyperspawn]` gains keys that can cover the chains' fourteen zones (`zones`; the named rule for a
+  pool that keeps one up and for listed ranks) and peon's runs set them (with `crowd_quiet` and `named_crowd`
+  lowered so a band trips them). Not taken: a tap shared by everyone who hit a creature (not 1.12's rule),
+  `[rates] respawn_time = 0.2` for the whole world (every camp five times as dense for a lone bot).
+- **Crossings**: flights, binding, hearthstones, portals and area triggers are done for real from the start;
+  boats, zeppelins and the tram **first by command** (the bot walks to the dock, waits as a passenger would,
+  is moved by GM command, and the run's summary counts "crossed by command"), ridden afterwards. Boats and
+  zeppelins keep the machine's clock today (one sailing is 102 minutes of a bot's played time at 25x): being
+  moved to the world's clock.
+- **The guides' tricks**: "logout skip" (127 mentions: log out at a spot and the live game puts you at a
+  graveyard) gets a stand-in, a GM command that moves the bot to the graveyard a death there would give, the
+  bot waiting a logout's 20 s; the live game's real rule is not known to me. "Website unstuck" (twice): the
+  guide's own fallback.
+- **Class play**: a questing bot's talents become RestedXP's own levelling builds (they were level-60 raid
+  and PvP builds drawn by weight: Holy priests, Protection warriors) and its spec reaches its combat rules;
+  training buys every rank where the guide says "train your class spells"; then weapons, wands, the hunter's
+  pet, per-class levelling play.
+- **Left as they are until a run says otherwise**: resurrection sickness from 11, one graveyard a zone,
+  `.durability off` as peon's bots set today, fall damage, breath.
+- **Level 23**: the free guides end at 21 (Alliance) and 22 (Horde). I am building to the guides' end; what
+  the last level or two are (grinding, or quests of my choosing) is not decided.
+- **How it is being built**: a "spine" lands the chain's types as stubs, then about ten agents fill them at
+  once (reader, data, a navmesh a map, resolver over a ground, a guide a file, questline with maps, a follower
+  of a chain, runs and reports by guide, binding, flights, crossings), with class kits and the server's travel
+  and supply beside them; then an agent a guide for its rules and runs. Long runs' results go under
+  `/local/home/wallenx/other/runs23/` (`/tmp` is RAM).
+
+**Landed since midday**
+- peon 0.1.82 (navigation): a way's height between corners is the navmesh's at each polygon edge (was the straight line's: bots went under Aldrassil's ramp); a run is stepped a yard at a time (a half-second tick stepped over a deck's edge); a bot has "arrived" at an NPC or object it talks to only within 5.3 yd in three dimensions, the server's reach (alternative 4 yd up or down); a bot crosses a gap the navmesh bake left at a doorstep: at most 4 yd, level within 0.5 yd a half yard, in sight (alternative: wait for the rebake), found by 48 rays to 40 yd from within 120 yd of the goal, a failed search not repeated for 10 s; a step keeps the navmesh's surface when within 2.5 yd of it (bots went down into a hump in Mulgore); a way asks for the tiles between its ends, 16 at most (a ghost at Brill had none toward Deathknell), so local runs are no longer walled by their box. Left out: the house with no polygons (box 45233), a bot already underground, a wandering quarry's goal 3.8 yd over the ground (Shadowglen).
+- Results on 0.1.82 (40 bots, 10800 s): Durotar 40 of 40, quests 784 and 791 taken by 40 (were 0 and 10), 3 deaths, level 6.00, only the deathskip walked and one warlock held at Sarkoth; Shadowglen 39 of 40 (was 35), 2 deaths, level 5.62, only the deathskip walked; Camp Narache 40 of 40, 0 deaths, level 6.15, one shaman's trainer steps; Deathknell 26 of 40 (was 15), 9 deaths, level 5.75 (was 5.32), one warlock's step. Northshire on 0.1.81: 40 of 40, no deaths but the guide's own.
+- peon 0.1.83 (leg walker, `peon guide walk`): walks every leg of a written guide on the navmesh with no server, eight bots a leg, in about 40 s for all six areas. My agent's calls: a leg fails when 2 of 8 bots fail it (one bot's is told only: any-failure would flag Northshire); a kill leg tries 4 hunt spots then 36 s at the spawn, lost spots counted and not failed; a stall is "no nearer for 100 s" (so the bot's own 60 s recovery runs first); creatures, other bots and NPC rounds are left out; the per-zone tests are ignored by default (minutes unoptimised). It found the Aldrassil ramp, the arrivals under Gar'Thok and Furl, Deathknell's five boxes and 26 more Deathknell kill legs on house floors and graves.
+- peon 0.1.84 (the guide reader, `peon guide check --file`): any guide of RestedXP's files is checked against the data with no area, home or rule. Reading changed: a `<<` filter is ors of ands (was ands of ors: 115 filter lines past the 1-6 guides differ; the 1-6 programs are unchanged, 52 outputs compared); a guide's own `#xprate`, `#season`, `#era`/`#som` tags are weighed (the 2x twins no longer fit); every `#next` line is kept with its filter and the first fitting name followed. The resolver's area is optional: with none, a creature of a name is the spawn nearest the step's place on its map, and a death or trainer trip with nothing to go by is refused (alternative: a made-up box). `11-12 Voidwalker Quest` is nobody's at 1x. What blocks most steps of the 23 new guides (3,985 era steps): zone names with no map 481, `.dungeon` 402, `.zoneskip` 182, `.zone` 90, `.fly` 86, `.unitscan` 77, `.collect ..,cooking` 75, `#ah` 67, `.subzone` 63, `.fp` 51.
+- The navmesh's doorstep seams (rustigator `fix/doorsteps`, not yet switched to): the cause is the rasteriser's span merge. A building's foundation face steeper than the walkable limit swallows the terrain's span in the voxel column before its doorstep, erosion widens the hole to 1.5 yd, and a small interior is then dropped as too small a region. The fix gives the ground back only under a building's own faces, terrain only, within the climb (not Recast's global merge threshold, so low doodads still obstruct); the format version is unchanged so old bakes still load. A rebake of both continents (`/local/home/wallenx/other/nav-doors`, 16 minutes): spawns cut off in Deathknell 36 to 10, Northshire 11 to 1; of all 53,543 NPCs, Azeroth 708 to 387; of 6,200 paths none lost, 693 shorter, 101 newly complete, 281 longer by a median 1.35 yd. Shadowglen's ramp is the client's geometry (the bots' side fixed it in 0.1.82). I am running three zones on the new bake before switching.
+- wvs 0.1.159 (the map's update, package A): the creatures' steps go by what is due, not by every creature of the continent: despawns 391 to 0.6 wall microseconds an update, creatures' combat 91 to 9; the Eastern Kingdoms' update 1,512 to 984 microseconds, late updates 15.1% to 2.6% at 25x. **Nothing runs more or less often than before** (no timing changed); debug builds check every shortcut against the full scan.
 
 **The server (wvs)**
 - **A creature's spell made for every level lands by its caster's level, by vmangos's rule** (decision 112, wvs
