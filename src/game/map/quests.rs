@@ -20,6 +20,15 @@ const QUEST_STATE_FAILED: u32 = 1 << 25;
 
 pub use crate::game::store::{Journal, Logged};
 
+/// The world's time of day in Unix seconds: a timed quest's clock. It goes
+/// at the world's speed (`clock`), as a timed item's does, so a quest of
+/// five minutes and the five-minute brew it gives run out together.
+pub fn now() -> i64 {
+    crate::clock::system_now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 /// A cleared slot of the log is a `Logged` for quest 0: the quests after it
 /// keep their slots, and the next quest taken goes in the lowest free one
 /// (mangos's `FindQuestSlot(0)`, Thistle Tea's tombstones).
@@ -914,7 +923,7 @@ fn accept_with(map: &mut Map, player: Guid, giver: Guid, quest: u32, script: boo
         quest,
         expires: match shared_expiry {
             Some(expires) if q.limit_time > 0 && expires != 0 => expires,
-            _ if q.limit_time > 0 => crate::game::social::mail::now() + i64::from(q.limit_time),
+            _ if q.limit_time > 0 => now() + i64::from(q.limit_time),
             _ => 0,
         },
         ..Default::default()
@@ -988,14 +997,42 @@ pub fn refresh_log(p: &mut Player, data: &GameData) {
         p.fields.set_u32(base, l.quest);
         p.fields.set_u32(base + 1, state);
         // A failed quest's timer is 1, as mangos's `FailQuest` sets it.
-        let timer = if l.failed { 1 } else { l.expires.max(0) as u32 };
+        let timer = if l.failed { 1 } else { timer_field(l.expires) };
         p.fields.set_u32(base + 2, timer);
+    }
+}
+
+/// What a slot's timer says of a quest that ends at `expires`: the
+/// machine's time of day that will be, since a client counts down to it by
+/// its own clock (and is told the machine's, `query::time`). At real time
+/// that is `expires` itself; in a world sped up, the sooner time at which
+/// the world's clock gets there. 0 for no timer.
+fn timer_field(expires: i64) -> u32 {
+    let Ok(secs) = u64::try_from(expires) else {
+        return 0;
+    };
+    let world = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+    crate::clock::real_time_of(world)
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs_f64().ceil() as u32)
+}
+
+/// A journal as the store had it: none of its timed quests has more left
+/// than its whole time. An end is the world's time of day, and the world's
+/// clock starts at the machine's with each run and gets ahead of it at a
+/// speed above 1: an end kept from a faster run would be hours off here.
+pub fn loaded(j: &mut Journal, data: &GameData) {
+    let now = now();
+    for l in j.log.iter_mut().filter(|l| l.expires != 0 && !l.failed) {
+        if let Some(q) = data.npc.quests.get(&l.quest).filter(|q| q.limit_time > 0) {
+            l.expires = l.expires.min(now + i64::from(q.limit_time));
+        }
     }
 }
 
 /// Timed quests whose time is up fail.
 pub fn update_timers(map: &mut Map) {
-    let now = crate::game::social::mail::now();
+    let now = now();
     let data = map.realm.data.clone();
     for p in map.players.values_mut() {
         let failed: Vec<u32> = p

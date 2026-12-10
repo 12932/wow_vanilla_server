@@ -425,8 +425,9 @@ fn tell_each(
 }
 
 /// A creature's values this update, each observer's own view in them
-/// (`tap_changed`: its tap taken or let go). The viewers it was told by
-/// are `c.views_told`; the ones now come back.
+/// (`tap_changed`: its tap taken or let go, or its tapper's group
+/// changed). The viewers it was told by are `c.views_told`; the ones now
+/// come back, with whose kill it was shown as if each was told their own.
 pub fn tell_creature(
     realm: &Realm,
     batches: &mut AHashMap<Guid, Batch>,
@@ -434,7 +435,7 @@ pub fn tell_creature(
     table: &ClientTable,
     c: &Creature,
     tap_changed: bool,
-) -> Viewers {
+) -> (Viewers, Option<crate::game::map::tap::Holders>) {
     let viewers = Viewers::of_creature(c);
     let told = tap_changed || viewers != c.views_told;
     let flags_sent = c.fields.dirty().get(UNIT_DYNAMIC_FLAGS);
@@ -450,11 +451,9 @@ pub fn tell_creature(
         if let Some(b) = update::values_block(c.guid, &c.fields, Visibility::Public) {
             shared.tell(c.guid, None, c.cell, b, c.observers.clients(table));
         }
-        return viewers;
+        return (viewers, None);
     }
-    let holders = c
-        .tapped_by
-        .map(|t| crate::game::map::tap::recipients(realm, t, c.tap_group));
+    let holders = crate::game::map::tap::holders(realm, c);
     let was = &c.views_told;
     tell_each(
         batches,
@@ -476,7 +475,7 @@ pub fn tell_creature(
             (view, fresh)
         },
     );
-    viewers
+    (viewers, Some(holders))
 }
 
 /// Whether a field only a creature's master or an Empathy sees changed.

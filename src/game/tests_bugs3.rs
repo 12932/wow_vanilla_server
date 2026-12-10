@@ -1420,6 +1420,150 @@ async fn a_tapped_creature_is_grey_to_all_but_its_tappers() {
     );
 }
 
+/// Whether `c` is told, within `within`, dynamic flags for `of` that are
+/// grey (`UNIT_DYNFLAG_TAPPED`) or not.
+async fn told_grey_within(c: &mut Client, of: Guid, grey: bool, within: Duration) -> bool {
+    const TAPPED: u32 = crate::game::map::ai::DYNFLAG_TAPPED;
+    c.gets(within, |m| {
+        harness::values(m)
+            .into_iter()
+            .any(|(g, mask)| match mask {
+                UpdateMask::Unit(u) if g == of => u
+                    .unit_dynamic_flags()
+                    .is_some_and(|f| (f as u32 & TAPPED != 0) == grey),
+                _ => false,
+            })
+            .then_some(())
+    })
+    .await
+    .is_some()
+}
+
+/// [`told_grey_within`] two seconds, forty of the map's updates.
+async fn told_grey(c: &mut Client, of: Guid, grey: bool) -> bool {
+    told_grey_within(c, of, grey, Duration::from_secs(2)).await
+}
+
+/// `c` leaves its group, and is out of it.
+async fn leave(realm: &Arc<Realm>, c: &mut Client) {
+    let g = c.guid;
+    c.send(CMSG_GROUP_DISBAND {}).await;
+    let deadline = tokio::time::Instant::now() + harness::WAIT;
+    while realm.social.groups.lock().group_of(g).is_some() {
+        assert!(tokio::time::Instant::now() < deadline, "never out of it");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// A tap is its tapper's group's as the group stands (mangos's
+/// `IsTappedBy`, asked for each viewer as it is told), so each is shown it
+/// anew when the group changes after the tap: no longer grey to those the
+/// tapper joins or who join the tapper, grey again to one who leaves or
+/// whose group goes; and a corpse's likewise.
+#[tokio::test]
+async fn a_tap_is_shown_anew_as_its_group_changes() {
+    let mut d = GameData::empty();
+    let mut raptor = plain_creature(RAPTOR, "Raptor", 7);
+    raptor.speed_walk = 0.01;
+    raptor.speed_run = 0.01;
+    raptor.detection_range = 0.1;
+    d.creature_templates.insert(RAPTOR, raptor);
+    d.creature_spawns.entry(0).or_default().push(CreatureSpawn {
+        guid: 47,
+        entries: vec![RAPTOR],
+        map: 0,
+        x: START.0 + 8.0,
+        y: START.1,
+        z: START.2,
+        ..Default::default()
+    });
+    let realm = harness::realm_with(d);
+    let (mut a, ga, map) = enter(&realm, "A", "Ana", Race::Human, Class::Warrior).await;
+    let (mut b, gb, _) = enter(&realm, "B", "Bea", Race::Human, Class::Warrior).await;
+    let (mut c, _gc, _) = enter(&realm, "C", "Cid", Race::Human, Class::Warrior).await;
+    let raptor = on(&map, |m| {
+        m.creatures
+            .iter()
+            .find(|(_, c)| c.entry == RAPTOR)
+            .map(|(_, c)| c.guid)
+    })
+    .await
+    .expect("the raptor");
+    for x in [&mut a, &mut b, &mut c] {
+        x.sees(raptor).await;
+        x.clear();
+    }
+    // Ana's, in no group.
+    let tapped = on(&map, move |m| {
+        crate::game::map::ai::attacked(m, raptor, ga);
+        crate::game::map::combat::deal_damage(m, ga, raptor, 1);
+        m.creature(raptor).map(|c| (c.tapped_by, c.tap_group))
+    })
+    .await;
+    assert_eq!(tapped, Some((Some(ga), None)), "tapped, for no group");
+    assert!(told_grey(&mut b, raptor, true).await, "grey to Bea");
+    assert!(told_grey(&mut c, raptor, true).await, "grey to Cid");
+    // The tapper joins Bea's group: hers too now.
+    group(&mut b, &mut a, "Ana").await;
+    let hers = on(&map, move |m| {
+        m.creature(raptor)
+            .is_some_and(|c| crate::game::map::tap::holds(m, c, gb))
+    })
+    .await;
+    assert!(hers, "the kill is the group's its tapper joined");
+    assert!(
+        told_grey(&mut b, raptor, false).await,
+        "not grey to the group its tapper joined"
+    );
+    // Cid joins it: his too.
+    group(&mut b, &mut c, "Cid").await;
+    assert!(
+        told_grey(&mut c, raptor, false).await,
+        "not grey to one who joined the tapper's group"
+    );
+    // Cid leaves, the group still standing: grey to him again.
+    c.clear();
+    leave(&realm, &mut c).await;
+    assert!(
+        told_grey(&mut c, raptor, true).await,
+        "grey to one who left the tapper's group"
+    );
+    // Bea leaves, and the group of two goes with her.
+    b.clear();
+    leave(&realm, &mut b).await;
+    assert!(
+        told_grey(&mut b, raptor, true).await,
+        "grey to the tapper's group once it has gone"
+    );
+    // Its corpse likewise.
+    let dead = on(&map, move |m| {
+        let health = m
+            .creature(raptor)
+            .map_or(0, |c| c.fields.get_u32(UNIT_FIELD_HEALTH));
+        crate::game::map::combat::deal_damage(m, ga, raptor, health);
+        m.creature(raptor).map(|c| (c.alive(), c.tapped_by))
+    })
+    .await;
+    assert_eq!(dead, Some((false, Some(ga))), "dead, and Ana's kill");
+    b.clear();
+    group(&mut a, &mut b, "Bea").await;
+    assert!(
+        told_grey(&mut b, raptor, false).await,
+        "a corpse not grey to one who joined its tapper's group"
+    );
+    b.clear();
+    leave(&realm, &mut b).await;
+    assert!(
+        told_grey(&mut b, raptor, true).await,
+        "a corpse grey again to one who left it"
+    );
+    // The tapper's own never was, through it all.
+    assert!(
+        !told_grey_within(&mut a, raptor, true, Duration::from_millis(100)).await,
+        "never grey to its tapper"
+    );
+}
+
 const HEALER: u32 = 900_410;
 const NEAR_WOLF: u32 = 900_411;
 const FAR_WOLF: u32 = 900_412;

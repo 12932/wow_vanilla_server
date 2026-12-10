@@ -94,6 +94,31 @@ pub fn system_now() -> SystemTime {
     c.system + c.real.elapsed().mul_f64(c.speed)
 }
 
+/// The machine's time of day when the world's is `at` (a [`system_now`]
+/// to come): what a client is told, whose clock is the machine's. `at`
+/// itself at real time, and for a time before the world began.
+pub fn real_time_of(at: SystemTime) -> SystemTime {
+    let c = clock();
+    match at.duration_since(c.system) {
+        Ok(since) if c.speed != 1.0 => c.system + since.div_f64(c.speed),
+        _ => at,
+    }
+}
+
+/// A test's world at `speed`, asked for before its first look at the
+/// clock (under nextest a test is a process, so its clock is its own).
+/// Whether the world goes at it.
+#[cfg(test)]
+pub fn start_at(speed: f64) -> bool {
+    fine_timer();
+    let _ = CLOCK.set(Clock {
+        speed,
+        real: Instant::now(),
+        system: SystemTime::now(),
+    });
+    self::speed() == speed
+}
+
 /// The world's time since `at` (an [`Instant`] of [`now`]'s): what
 /// `at.elapsed()` is at real time.
 pub fn since(at: Instant) -> Duration {

@@ -569,6 +569,10 @@ pub struct Map {
     pub grid: Grid,
     /// Objects whose visibility must be worked out at the next update.
     pub visibility_dirty: visibility::Dirty,
+    /// A group's roster changed for a player here since the last update:
+    /// whose kill each tapped creature is is looked at again
+    /// (`tap::roster_changed`).
+    pub taps_stale: bool,
     /// Objects each observer must be told to forget at the next update.
     pub forget: AHashMap<Guid, Vec<Guid>>,
     /// Each observer's blocks for the coming update.
@@ -1416,6 +1420,7 @@ impl Map {
             tiles_unloading: false,
             grid: Grid::new(),
             visibility_dirty: visibility::Dirty::default(),
+            taps_stale: false,
             forget: AHashMap::new(),
             batches: AHashMap::new(),
             create_cache: AHashMap::new(),
@@ -2525,16 +2530,26 @@ impl Map {
         // Every creature, for its dirty flag: each observer's own view of
         // its tap, marks, owner-only fields and Empathy (`views`).
         let z = crate::zone!("values: creatures");
+        let regrouped = std::mem::take(&mut self.taps_stale);
         for (_, c) in self.creatures.iter_mut() {
-            let tap_changed = c.tapped_by != c.tap_told;
+            let tap_changed =
+                c.tapped_by != c.tap_told || (regrouped && tap::regrouped(realm, c));
             if !c.fields.is_dirty() && !tap_changed {
                 continue;
             }
-            c.views_told = if c.observers.is_empty() {
-                views::Viewers::of_creature(c)
+            if c.observers.is_empty() {
+                c.views_told = views::Viewers::of_creature(c);
+                if tap_changed {
+                    c.tap_shown = tap::holders(realm, c);
+                }
             } else {
-                views::tell_creature(realm, batches, shared, table, c, tap_changed)
-            };
+                let (viewers, shown) =
+                    views::tell_creature(realm, batches, shared, table, c, tap_changed);
+                c.views_told = viewers;
+                if let Some(shown) = shown {
+                    c.tap_shown = shown;
+                }
+            }
             c.tap_told = c.tapped_by;
             c.fields.clear_dirty();
         }

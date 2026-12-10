@@ -446,7 +446,7 @@ async fn a_repeatable_quest_is_shared_but_not_past_its_prerequisite_or_a_timer()
         &online(gb)
     ));
     map.query(move |m| {
-        let expires = crate::game::social::mail::now() + 300;
+        let expires = crate::game::map::quests::now() + 300;
         let p = m.players.get_mut(&ga).unwrap();
         for (quest, expires) in [(11, 0), (12, 0), (14, expires)] {
             p.journal.add(crate::game::store::Logged {
@@ -479,7 +479,7 @@ async fn a_repeatable_quest_is_shared_but_not_past_its_prerequisite_or_a_timer()
         "no timer of his"
     );
     map.query(move |m| {
-        let expires = crate::game::social::mail::now() + 300;
+        let expires = crate::game::map::quests::now() + 300;
         let p = m.players.get_mut(&gb).unwrap();
         p.misc.quest_shared = None;
         p.journal.add(crate::game::store::Logged {

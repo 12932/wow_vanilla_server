@@ -425,6 +425,7 @@ impl Player {
             skills_maxed: false,
             row,
         };
+        crate::game::map::quests::loaded(&mut p.journal, data);
         p.init_fields(data);
         crate::game::map::skills::init(&mut p, data);
         crate::game::map::spells::refresh_talent_points(&mut p, data);
