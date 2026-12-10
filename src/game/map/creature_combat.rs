@@ -69,7 +69,7 @@ pub struct Engagement {
     pub last_hostile: Option<Instant>,
     /// Since when its victim has been out of reach.
     pub unreachable_since: Option<Instant>,
-    /// Set it only with `Map::rare.flee` noted (see [`RareStates`]); so
+    /// Set it only with the creature noted (`Map::note_fleeing`); so
     /// with `charge` and `assist`.
     pub flee: Option<Flee>,
     pub regen_at: Option<Instant>,
@@ -102,8 +102,9 @@ pub struct Engagement {
     /// When it next calls its friends, fighting away from its spawn.
     pub pulse_at: Option<Instant>,
     /// The leash clock it shares with those it was drawn into the fight
-    /// with ([`Leashes`]).
-    pub clock: Option<u32>,
+    /// with ([`Leashes`]). This module's own to set: `share_leash` notes
+    /// its holder for the sweep ([`Engagement::clock`] reads it).
+    clock: Option<u32>,
     /// When its leash is next extended while it is under control.
     pub control_extend_at: Option<Instant>,
     /// When it next looks to step about its victim, how often it has
@@ -136,6 +137,34 @@ pub struct Leashes {
     clocks: ahash::AHashMap<u32, Instant>,
     next: u32,
     swept_at: Option<Instant>,
+    /// The creatures that may hold a clock: every one that does (noted as
+    /// `share_leash` gives it one, and as a creature comes into the map
+    /// with one), and some that did, which the sweep lets go of. It goes
+    /// through these, where it went through every creature of the map.
+    holders: ahash::AHashSet<Guid>,
+}
+
+impl Leashes {
+    /// How many clocks there are, and how many creatures may hold one.
+    #[cfg(test)]
+    pub fn counts(&self) -> (usize, usize) {
+        (self.clocks.len(), self.holders.len())
+    }
+
+    /// A creature comes into the map: holding a clock, it is noted.
+    pub fn arrived(&mut self, c: &crate::game::map::creature::Creature) {
+        if c.engagement.clock.is_some() {
+            self.holders.insert(c.guid);
+        }
+    }
+}
+
+impl Engagement {
+    /// The leash clock it shares with those it was drawn into the fight
+    /// with ([`Leashes`]).
+    pub fn clock(&self) -> Option<u32> {
+        self.clock
+    }
 }
 
 /// The creature that summoned `c`, or owns it.
@@ -177,12 +206,14 @@ pub fn share_leash(map: &mut Map, g: Guid, with: Guid) {
             l.next = l.next.wrapping_add(1);
             let id = l.next;
             l.clocks.insert(id, since);
+            l.holders.insert(with);
             if let Some(w) = map.creature_mut(with) {
                 w.engagement.clock = Some(id);
             }
             id
         }
     };
+    map.leashes.holders.insert(g);
     if let Some(c) = map.creature_mut(g) {
         c.engagement.clock = Some(clock);
     }
@@ -272,17 +303,72 @@ fn sweep_leashes(map: &mut Map) {
     if map.leashes.clocks.is_empty() {
         return;
     }
-    let held: ahash::AHashSet<u32> = map
-        .creatures
-        .iter()
-        .filter_map(|(_, c)| c.engagement.clock)
-        .collect();
+    let _z = crate::zone!("leashes swept");
+    let mut held: ahash::AHashSet<u32> = ahash::AHashSet::new();
+    let (creatures, by_guid) = (&map.creatures, &map.creature_by_guid);
+    map.leashes.holders.retain(|g| {
+        let clock = by_guid
+            .get(g)
+            .and_then(|k| creatures.get(*k))
+            .and_then(|c| c.engagement.clock);
+        held.extend(clock);
+        clock.is_some()
+    });
+    debug_assert_eq!(
+        held,
+        map.creatures
+            .iter()
+            .filter_map(|(_, c)| c.engagement.clock)
+            .collect::<ahash::AHashSet<u32>>(),
+        "{}: a creature holds a leash clock but isn't in Leashes::holders",
+        map.key
+    );
     map.leashes.clocks.retain(|id, _| held.contains(id));
 }
 
+/// The creatures that may be short of health or mana (`Map::short`). A
+/// creature's fields tell the map themselves as its health or mana falls
+/// below its maximum (`Fields::tells_short`, set as it comes into the map),
+/// so whatever wounds one, wherever its fields were reached from, it is
+/// here by the next look; a look lets go of those whole again. Debug builds
+/// check each look against one through every creature.
+#[derive(Debug, Default)]
+pub struct Short {
+    /// What the creatures' fields have told since the last look.
+    told: std::sync::Arc<crate::game::fields::FellShort>,
+    set: ahash::AHashSet<Guid>,
+}
+
+impl Short {
+    /// A creature comes into the map: short already, it is one; and its
+    /// fields tell the map from now.
+    pub fn arrived(&mut self, c: &mut crate::game::map::creature::Creature) {
+        if c.fields.below_max() {
+            self.set.insert(c.guid);
+        }
+        c.fields.tells_short(self.told.clone());
+    }
+
+    /// The set, with those told of since the last look in it.
+    pub fn members(&mut self) -> &mut ahash::AHashSet<Guid> {
+        self.set.extend(self.told.take());
+        &mut self.set
+    }
+
+    /// How many creatures the set holds.
+    pub fn len(&self) -> usize {
+        self.set.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.set.is_empty()
+    }
+}
+
 /// Which of the rarer states some creature of the map may be in: a
-/// charge, a flight, a call for help on its way, being a pet (a cast has a
-/// set of its own, `Map::casting`). The update looks at every creature for
+/// charge, being a pet (a cast, a flight and a call for help on its way
+/// have each a set of their own: `Map::casting`, `Map::fleeing`,
+/// `Map::calling`). The update looks at every creature for
 /// one only while one may be in it, and the look clears it when it finds
 /// none. So whatever puts a creature in one notes it here first
 /// (`Map::add_creature` notes what a creature arrives with); debug builds
@@ -290,8 +376,6 @@ fn sweep_leashes(map: &mut Map) {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RareStates {
     pub charge: bool,
-    pub flee: bool,
-    pub assist: bool,
     pub pet: bool,
 }
 
@@ -300,8 +384,6 @@ impl RareStates {
     pub fn note(&mut self, c: &crate::game::map::creature::Creature) {
         let e = &c.engagement;
         self.charge |= e.charge.is_some();
-        self.flee |= e.flee.is_some();
-        self.assist |= !e.assist.is_empty();
         self.pet |= c.pet.is_some();
     }
 }
@@ -873,7 +955,7 @@ pub fn flee_for_assistance(map: &mut Map, g: Guid, seek: bool) {
     };
     emote(map, g, "%s attempts to run away in fear!");
     crate::game::map::spells::interrupt(map, g);
-    map.rare.flee = true;
+    map.note_fleeing(g);
     let flee_for = Duration::from_millis(map.cfg.creatures.flee_delay_ms);
     let Some(c) = map.creature_mut(g) else {
         return;
@@ -1288,13 +1370,18 @@ pub fn regenerate(map: &mut Map) {
     let now = map.now;
     // Health or mana short first: few are, and it is answered from the
     // creature itself, not its fields' values.
-    let due: Vec<Guid> = map
-        .creatures
-        .iter()
-        .filter(|(_, c)| c.fields.below_max())
-        .filter(|(_, c)| c.alive() && !c.evading && c.owner.is_none_or(|o| !guid::is_player(o)))
-        .filter(|(_, c)| c.engagement.regen_at.is_none_or(|t| t <= now))
-        .map(|(_, c)| c.guid)
+    let due: Vec<Guid> = map.short_where(
+        |c| {
+            c.fields.below_max()
+                && c.alive()
+                && !c.evading
+                && c.owner.is_none_or(|o| !guid::is_player(o))
+                && c.engagement.regen_at.is_none_or(|t| t <= now)
+        },
+        |_, c| c.guid,
+    );
+    let due: Vec<Guid> = due
+        .into_iter()
         .filter(|&g| !crate::game::map::event_ai::feigning(map, g))
         .collect();
     for &g in &due {
@@ -1395,27 +1482,10 @@ pub fn update(map: &mut Map) {
             zone_pulse(map, g, false);
         }
     }
-    let mut over: Vec<Guid> = Vec::new();
-    if map.rare.flee {
-        let mut any = false;
-        over = map
-            .creatures
-            .iter()
-            .filter(|(_, c)| {
-                any |= c.engagement.flee.is_some();
-                c.engagement.flee.is_some_and(|f| f.until <= now)
-            })
-            .map(|(_, c)| c.guid)
-            .collect();
-        map.rare.flee = any;
-    } else {
-        debug_assert!(
-            map.creatures
-                .iter()
-                .all(|(_, c)| c.engagement.flee.is_none()),
-            "a creature flees unnoted (RareStates)"
-        );
-    }
+    let over: Vec<Guid> = map.fleeing_where(
+        |c| c.engagement.flee.is_some_and(|f| f.until <= now),
+        |_, c| c.guid,
+    );
     for g in over {
         end_flee(map, g);
     }

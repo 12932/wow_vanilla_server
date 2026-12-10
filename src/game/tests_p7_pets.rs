@@ -1035,7 +1035,7 @@ async fn a_wild_summon_comes_at_its_place_or_ahead_and_dies_after_its_fight() {
                         let left = c
                             .scripted
                             .as_deref()
-                            .and_then(|s| s.despawn_at)
+                            .and_then(|s| s.despawn_at())
                             .map(|t| t.duration_since(now));
                         (x, c.position, left)
                     })
@@ -1087,9 +1087,7 @@ async fn a_wild_summon_comes_at_its_place_or_ahead_and_dies_after_its_fight() {
         .query(move |m| {
             crate::game::map::combat::engage(m, g, summon);
             let now = m.now;
-            if let Some(s) = event_ai::scripted_mut(m, summon) {
-                s.despawn_at = Some(now);
-            }
+            event_ai::set_despawn_at(m, summon, Some(now));
             event_ai::update_despawns(m);
             let fighting = m.creature(summon).map(|c| c.alive());
             crate::game::map::combat::leave_combat(m, summon);

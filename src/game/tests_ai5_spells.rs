@@ -416,7 +416,7 @@ async fn a_lava_spawn_is_its_own(map: &MapHandle) {
                 c.fields.get_u32(UNIT_FIELD_FACTIONTEMPLATE),
                 c.fields.get_u32(UNIT_CREATED_BY_SPELL),
                 c.hostile_to_players,
-                c.scripted.as_deref().and_then(|s| s.despawn_at).is_some(),
+                c.scripted.as_deref().and_then(|s| s.despawn_at()).is_some(),
                 event_ai::scripted(m, firelord).is_some_and(|s| s.summoned.contains(&lava)),
                 (c.combat.attacking, c.combat.victim == foe),
             );

@@ -310,15 +310,14 @@ pub fn keeps_threat(c: &crate::game::map::creature::Creature) -> bool {
 /// one fighting it turns to the next on its list. A pet fighting it, with
 /// no list, stops too (mangos's `CombatStop`, its `RemoveAllAttackers`).
 pub fn forget(map: &mut Map, g: Guid) {
-    let fighting: Vec<Guid> = map
-        .creatures
-        .iter()
-        .filter(|(_, c)| {
+    // One with a threat list, or attacking, is awake.
+    let fighting: Vec<Guid> = map.awake_where(
+        |c| {
             c.threat.iter().any(|(t, _)| *t == g)
                 || (!keeps_threat(c) && c.combat.attacking && c.combat.victim == g)
-        })
-        .map(|(_, c)| c.guid)
-        .collect();
+        },
+        |_, c| c.guid,
+    );
     forget_by(map, g, fighting);
 }
 
@@ -757,6 +756,7 @@ fn respawn_as(map: &mut Map, g: Guid, beside: bool) {
             .remove(&g)
             .and_then(|k| map.creatures.try_remove(k))
         {
+            map.despawns.left(g, c.scripted.as_deref());
             drop(c);
         }
         if let Some(n) = Map::own_counter_of(g) {
@@ -1521,14 +1521,33 @@ fn unsuppress(map: &mut Map, g: Guid) {
 /// A creature attacking `g` that `g` may fight, the first by key: what
 /// keeps `g` in its fight when its threat list has no one left.
 fn attacker_of(map: &Map, g: Guid) -> Option<Guid> {
-    map.creatures
+    let attacks = |c: &crate::game::map::Creature| c.guid != g && c.combat.attacking && c.combat.victim == g;
+    let may = |a: &Guid| {
+        valid_victim(map, g, *a) && !crate::game::map::creature_combat::should_evade(map, g, *a)
+    };
+    // One attacking is awake (`Map::awake` has every creature that is):
+    // those are looked through, not every creature of the map, and the
+    // first by key is the same whatever their order.
+    let found = map
+        .awake
         .iter()
-        .filter(|(_, c)| c.guid != g && c.combat.attacking && c.combat.victim == g)
-        .map(|(_, c)| c.guid)
-        .filter(|a| {
-            valid_victim(map, g, *a) && !crate::game::map::creature_combat::should_evade(map, g, *a)
-        })
-        .min_by_key(|a| a.guid())
+        .filter_map(|a| map.creature(*a))
+        .filter(|c| attacks(c))
+        .map(|c| c.guid)
+        .filter(may)
+        .min_by_key(|a| a.guid());
+    debug_assert_eq!(
+        found,
+        map.creatures
+            .iter()
+            .filter(|(_, c)| attacks(c))
+            .map(|(_, c)| c.guid)
+            .filter(may)
+            .min_by_key(|a| a.guid()),
+        "{}: a creature attacks but isn't in Map::awake",
+        map.key
+    );
+    found
 }
 
 /// The caster of the newest taunt on `g` it may fight (Thistle Tea's
@@ -2549,7 +2568,7 @@ pub fn flee_from(map: &mut Map, g: Guid, enemy: Guid, run_for: Option<Duration>)
     if !map.creature(g).is_some_and(|c| c.alive()) || map.unit_view(enemy).is_none() {
         return;
     }
-    map.rare.flee = true;
+    map.note_fleeing(g);
     let Some(c) = map.creature_mut(g) else {
         return;
     };

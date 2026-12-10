@@ -394,6 +394,9 @@ async fn vanish_and_disengaging_clear_a_players_fight_whole() {
                 c.combat.attacking = true;
                 c.combat.victim = ga;
                 c.threat = vec![(ga, 10.0)];
+                // Its fight set by hand: the map is told, as what starts
+                // one tells it (`ai::forget` looks through those awake).
+                m.note_fighting(b);
             }
             let now = m.now;
             m.combat_mut(ga).unwrap().auto_repeat = Some(AutoRepeat {

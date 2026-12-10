@@ -1019,6 +1019,9 @@ async fn a_ticks_threat_takes_its_spells_multiplier() {
             // Another creature fighting the warrior, who is healed.
             let other = kit::dummy(m, a, 60, 6.0);
             m.creature_mut(other).unwrap().threat = vec![(b, 10.0)];
+            // Its list set by hand: the map is told (`heal_threat` looks
+            // through those awake).
+            m.note_fighting(other);
             kit::ready(m, b, 60, &[]);
             kit::apply(m, a, b, MEND);
             kit::set_health(m, b, 100);

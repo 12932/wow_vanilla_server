@@ -56,7 +56,11 @@ pub struct Scripted {
     /// When a summoned creature goes, and how (vmangos's despawn types,
     /// as Thistle Tea's `SummonDespawn` runs them), and the time it was
     /// summoned for, which a fight's end or its death may start again.
-    pub despawn_at: Option<Instant>,
+    /// The time is this module's own, as `guardian` and `script_despawn`
+    /// are: the map keeps the three in an index ([`Despawns`]), so they are
+    /// read through [`Scripted::despawn_at`] and its like, and changed
+    /// through [`set_despawn_at`] and its like, which keep the index.
+    despawn_at: Option<Instant>,
     pub despawn_type: i32,
     pub despawn_after: Option<Duration>,
     /// A called guard's Avoidance, in percent: put back after an evade.
@@ -69,7 +73,7 @@ pub struct Scripted {
     pub base_spell_list: Option<u32>,
     /// A guardian a creature's spell summoned (effect 42): it follows
     /// its summoner, goes when it goes, and drops no loot.
-    pub guardian: bool,
+    guardian: bool,
     pub summoned: Vec<Guid>,
     /// The once-a-fight script that summoned it, if one did (its table
     /// and id): what [`scripts::summons_kept`]'s cap counts.
@@ -119,10 +123,240 @@ pub struct Scripted {
     pub temp_faction: Option<TempFaction>,
     /// A despawn a script put off (`SCRIPT_COMMAND_DESPAWN_SELF`): when,
     /// and the respawn's delay over its spawn's.
-    pub script_despawn: Option<(Instant, Option<Duration>)>,
+    script_despawn: Option<(Instant, Option<Duration>)>,
     /// A C++ script's global cooldown, as its events' casts set it
     /// (`AiEvent::gcd_ms`): until then they wait.
     pub gcd_until: Option<Instant>,
+}
+
+impl Scripted {
+    /// When a summoned creature goes ([`set_despawn_at`] sets it).
+    pub fn despawn_at(&self) -> Option<Instant> {
+        self.despawn_at
+    }
+
+    /// A despawn a script put off: when, and the respawn's delay over its
+    /// spawn's ([`set_script_despawn`] sets it).
+    pub fn script_despawn(&self) -> Option<(Instant, Option<Duration>)> {
+        self.script_despawn
+    }
+
+    /// A guardian a creature's spell summoned ([`set_guardian`] makes it
+    /// one).
+    pub fn guardian(&self) -> bool {
+        self.guardian
+    }
+
+    /// The time a creature **not yet in the map** goes: `Map::add_creature`
+    /// takes note of what a creature arrives with. For one in the map,
+    /// [`set_despawn_at`]; this would leave the map's index without it,
+    /// and its time would never come.
+    pub fn arrives_despawning_at(&mut self, at: Option<Instant>) {
+        self.despawn_at = at;
+    }
+
+    /// A creature **not yet in the map** is a guardian (see
+    /// [`Scripted::arrives_despawning_at`]); in the map, [`set_guardian`].
+    pub fn arrives_a_guardian(&mut self) {
+        self.guardian = true;
+    }
+}
+
+/// The despawns the update waits on, each kept as it is set, moved and
+/// cleared (`set_despawn_at`, `set_script_despawn`, `set_guardian`), as a
+/// creature comes into the map with one (`Map::add_creature`) and as it
+/// leaves (`Map::take_creature`): the creatures' own fields, by when they
+/// are due. So [`update_despawns`] looks at the timers due and at the
+/// guardians, where it went through every creature of the map three times
+/// an update. Debug builds check it against that look, every update.
+#[derive(Debug, Default)]
+pub struct Despawns {
+    /// `Scripted::script_despawn`, by its time.
+    script: std::collections::BTreeSet<(Instant, Guid)>,
+    /// `Scripted::despawn_at`.
+    timers: std::collections::BTreeSet<(Instant, Guid)>,
+    /// The creatures whose `Scripted::guardian` is set.
+    guardians: ahash::AHashSet<Guid>,
+    /// How many creatures the updates have looked at for a despawn: none
+    /// while nothing is due and no guardian is out.
+    pub looked: u64,
+}
+
+impl Despawns {
+    /// A creature comes into the map with `s`.
+    pub fn arrived(&mut self, g: Guid, s: Option<&Scripted>) {
+        let Some(s) = s else {
+            return;
+        };
+        if let Some((at, _)) = s.script_despawn {
+            self.script.insert((at, g));
+        }
+        if let Some(at) = s.despawn_at {
+            self.timers.insert((at, g));
+        }
+        if s.guardian {
+            self.guardians.insert(g);
+        }
+    }
+
+    /// A creature leaves the map, with `s`.
+    pub fn left(&mut self, g: Guid, s: Option<&Scripted>) {
+        let Some(s) = s else {
+            return;
+        };
+        if let Some((at, _)) = s.script_despawn {
+            self.script.remove(&(at, g));
+        }
+        if let Some(at) = s.despawn_at {
+            self.timers.remove(&(at, g));
+        }
+        if s.guardian {
+            self.guardians.remove(&g);
+        }
+    }
+
+    /// How many despawns wait: the scripts', the summons' timers, and the
+    /// guardians out.
+    pub fn waiting(&self) -> (usize, usize, usize) {
+        (self.script.len(), self.timers.len(), self.guardians.len())
+    }
+
+    /// The creatures whose time in `timers` (the scripts' or the summons',
+    /// `time` reading it of a creature) has come, in the order a look
+    /// through every creature finds them (their keys'). An entry that is
+    /// not its creature's time is let go: there is none while every change
+    /// goes through the setters, which debug builds check.
+    fn due(
+        map: &mut Map,
+        timers: fn(&mut Despawns) -> &mut std::collections::BTreeSet<(Instant, Guid)>,
+        time: fn(&Scripted) -> Option<Instant>,
+    ) -> Vec<Guid> {
+        let now = map.now;
+        let entries: Vec<(Instant, Guid)> = timers(&mut map.despawns)
+            .iter()
+            .take_while(|(at, _)| *at <= now)
+            .copied()
+            .collect();
+        let mut due = Vec::with_capacity(entries.len());
+        for (at, g) in entries {
+            let key = map.creature_by_guid.get(&g).copied();
+            let its = key
+                .and_then(|k| map.creatures.get(k))
+                .and_then(|c| c.scripted.as_deref())
+                .and_then(time);
+            match key {
+                Some(k) if its == Some(at) => due.push((k, g)),
+                _ => {
+                    timers(&mut map.despawns).remove(&(at, g));
+                }
+            }
+        }
+        map.despawns.looked += due.len() as u64;
+        due.sort_unstable_by_key(|(k, _)| *k);
+        due.into_iter().map(|(_, g)| g).collect()
+    }
+
+    /// The guardians out, in their keys' order (see [`Despawns::due`]).
+    fn guardians_out(map: &mut Map) -> Vec<Guid> {
+        if map.despawns.guardians.is_empty() {
+            return Vec::new();
+        }
+        let (creatures, by_guid) = (&map.creatures, &map.creature_by_guid);
+        let mut out = Vec::with_capacity(map.despawns.guardians.len());
+        map.despawns.guardians.retain(|g| {
+            let key = by_guid.get(g).copied();
+            let guardian = key
+                .and_then(|k| creatures.get(k))
+                .and_then(|c| c.scripted.as_deref())
+                .is_some_and(|s| s.guardian);
+            match key {
+                Some(k) if guardian => {
+                    out.push((k, *g));
+                    true
+                }
+                _ => false,
+            }
+        });
+        map.despawns.looked += out.len() as u64;
+        out.sort_unstable_by_key(|(k, _)| *k);
+        out.into_iter().map(|(_, g)| g).collect()
+    }
+
+    /// What a look through every creature makes of the three, for debug
+    /// builds' check and the tests'.
+    #[cfg(any(debug_assertions, test))]
+    pub fn looked_up(map: &Map) -> Self {
+        let mut all = Self::default();
+        for (_, c) in &map.creatures {
+            all.arrived(c.guid, c.scripted.as_deref());
+        }
+        all
+    }
+
+    /// Whether the index holds what `other` does.
+    #[cfg(any(debug_assertions, test))]
+    pub fn same(&self, other: &Self) -> bool {
+        self.script == other.script
+            && self.timers == other.timers
+            && self.guardians == other.guardians
+    }
+}
+
+fn timer_moved(
+    timers: &mut std::collections::BTreeSet<(Instant, Guid)>,
+    g: Guid,
+    was: Option<Instant>,
+    at: Option<Instant>,
+) {
+    if was == at {
+        return;
+    }
+    if let Some(was) = was {
+        timers.remove(&(was, g));
+    }
+    if let Some(at) = at {
+        timers.insert((at, g));
+    }
+}
+
+/// When `g`, a creature of the map, goes (`Scripted::despawn_at`), or no
+/// longer does (`None`): the only way to set it, so the map's index of the
+/// timers has it ([`Despawns`]).
+pub fn set_despawn_at(map: &mut Map, g: Guid, at: Option<Instant>) {
+    let Some(s) = scripted_mut(map, g) else {
+        return;
+    };
+    let was = std::mem::replace(&mut s.despawn_at, at);
+    timer_moved(&mut map.despawns.timers, g, was, at);
+}
+
+/// The despawn a script puts off for `g` (`Scripted::script_despawn`), or
+/// none: the only way to set it (see [`set_despawn_at`]).
+pub fn set_script_despawn(map: &mut Map, g: Guid, to: Option<(Instant, Option<Duration>)>) {
+    let Some(s) = scripted_mut(map, g) else {
+        return;
+    };
+    let was = std::mem::replace(&mut s.script_despawn, to);
+    timer_moved(
+        &mut map.despawns.script,
+        g,
+        was.map(|(at, _)| at),
+        to.map(|(at, _)| at),
+    );
+}
+
+/// `g`, a creature of the map, is a guardian or no longer one
+/// (`Scripted::guardian`): the only way to set it (see [`set_despawn_at`]).
+pub fn set_guardian(map: &mut Map, g: Guid, on: bool) {
+    let Some(s) = scripted_mut(map, g) else {
+        return;
+    };
+    s.guardian = on;
+    if on {
+        map.despawns.guardians.insert(g);
+    } else {
+        map.despawns.guardians.remove(&g);
+    }
 }
 
 /// A script's faction for a while, as Thistle Tea's `TemporaryFaction`
@@ -1164,9 +1398,8 @@ pub fn summon_died(map: &mut Map, g: Guid) {
         scripts::despawn(map, g);
     } else if TIMER_FROM_DEATH.contains(&kind)
         && let Some(after) = after
-        && let Some(s) = scripted_mut(map, g)
     {
-        s.despawn_at = Some(now + after);
+        set_despawn_at(map, g, Some(now + after));
     }
 }
 
@@ -1174,48 +1407,86 @@ pub fn summon_died(map: &mut Map, g: Guid) {
 /// despawns scripts put off.
 pub fn update_despawns(map: &mut Map) {
     let now = map.now;
+    // The index is the creatures' own fields: a time set past it would
+    // never come.
+    #[cfg(debug_assertions)]
+    {
+        let all = Despawns::looked_up(map);
+        debug_assert!(
+            map.despawns.same(&all),
+            "{}: Map::despawns is not what the creatures have: {:?}, but they have {:?}",
+            map.key,
+            map.despawns,
+            all
+        );
+    }
     let z = crate::zone!("scripts' despawns");
-    let put_off: Vec<(Guid, Option<Duration>)> = map
-        .creatures
-        .iter()
-        .filter_map(|(_, c)| {
-            let (at, respawn) = c.scripted.as_deref()?.script_despawn?;
-            (at <= now).then_some((c.guid, respawn))
-        })
-        .collect();
+    let put_off: Vec<(Guid, Option<Duration>)> =
+        Despawns::due(map, |d| &mut d.script, |s| s.script_despawn.map(|(at, _)| at))
+            .into_iter()
+            .filter_map(|g| Some((g, scripted(map, g)?.script_despawn?.1)))
+            .collect();
+    debug_assert_eq!(
+        put_off,
+        map.creatures
+            .iter()
+            .filter_map(|(_, c)| {
+                let (at, respawn) = c.scripted.as_deref()?.script_despawn?;
+                (at <= now).then_some((c.guid, respawn))
+            })
+            .collect::<Vec<_>>(),
+        "{}: the scripts' despawns due",
+        map.key
+    );
+    z.value(put_off.len() as u64);
     for (g, respawn) in put_off {
-        if let Some(s) = scripted_mut(map, g) {
-            s.script_despawn = None;
-        }
+        set_script_despawn(map, g, None);
         scripts::despawn_with(map, g, respawn);
     }
     drop(z);
     let z = crate::zone!("orphaned guardians");
     // A creature's guardians go with it, as Thistle Tea's `owner_stopped`.
-    let orphans: Vec<Guid> = map
-        .creatures
-        .iter()
-        .filter_map(|(_, c)| {
-            let s = c.scripted.as_deref()?;
-            (s.guardian && s.summoner.is_some_and(|o| map.creature(o).is_none())).then_some(c.guid)
-        })
+    let orphaned = |map: &Map, s: &Scripted| {
+        s.guardian && s.summoner.is_some_and(|o| map.creature(o).is_none())
+    };
+    let guardians = Despawns::guardians_out(map);
+    z.value(guardians.len() as u64);
+    let orphans: Vec<Guid> = guardians
+        .into_iter()
+        .filter(|g| scripted(map, *g).is_some_and(|s| orphaned(map, s)))
         .collect();
+    debug_assert_eq!(
+        orphans,
+        map.creatures
+            .iter()
+            .filter(|(_, c)| c.scripted.as_deref().is_some_and(|s| orphaned(map, s)))
+            .map(|(_, c)| c.guid)
+            .collect::<Vec<_>>(),
+        "{}: the orphaned guardians",
+        map.key
+    );
     for g in orphans {
         scripts::despawn(map, g);
     }
     drop(z);
-    let _z = crate::zone!("despawn timers");
-    let due: Vec<Guid> = map
-        .creatures
-        .iter()
-        .filter(|(_, c)| {
-            c.scripted
-                .as_deref()
-                .and_then(|s| s.despawn_at)
-                .is_some_and(|t| t <= now)
-        })
-        .map(|(_, c)| c.guid)
-        .collect();
+    let z = crate::zone!("despawn timers");
+    let due = Despawns::due(map, |d| &mut d.timers, |s| s.despawn_at);
+    debug_assert_eq!(
+        due,
+        map.creatures
+            .iter()
+            .filter(|(_, c)| {
+                c.scripted
+                    .as_deref()
+                    .and_then(|s| s.despawn_at)
+                    .is_some_and(|t| t <= now)
+            })
+            .map(|(_, c)| c.guid)
+            .collect::<Vec<_>>(),
+        "{}: the despawn timers due",
+        map.key
+    );
+    z.value(due.len() as u64);
     for g in due {
         let alive = map.creature(g).is_some_and(|c| c.alive());
         let kind = scripted(map, g).map_or(0, |s| s.despawn_type);
@@ -1239,11 +1510,11 @@ pub fn update_despawns(map: &mut Map) {
             Due::Wait => Some(now + DESPAWN_RECHECK),
             Due::Ignore => None,
         };
-        if let Some(s) = scripted_mut(map, g) {
-            s.despawn_at = at;
-        }
+        set_despawn_at(map, g, at);
     }
+    drop(z);
     // Spawned events queued since the last update.
+    let _z = crate::zone!("spawned events");
     let spawned = std::mem::take(&mut map.ai_spawned);
     for g in spawned {
         spawned_now(map, g);
@@ -1427,13 +1698,13 @@ pub fn combat_stopped(map: &mut Map, g: Guid, died: bool) {
     let now = map.now;
     if !died
         && let Some(s) = map
-            .creature_mut(g)
+            .creature(g)
             .filter(|c| c.spawn_guid.is_none())
-            .and_then(|c| c.scripted.as_deref_mut())
+            .and_then(|c| c.scripted.as_deref())
         && WAITS_OUT_COMBAT.contains(&s.despawn_type)
         && let Some(after) = s.despawn_after
     {
-        s.despawn_at = Some(now + after);
+        set_despawn_at(map, g, Some(now + after));
     }
 }
 
@@ -1750,7 +2021,8 @@ pub fn feign_tick(map: &mut Map, g: Guid) {
         return;
     }
     let me = map.position_of(g).unwrap_or_default();
-    let peer = map.creatures.iter().any(|(_, c)| {
+    // One attacking is awake.
+    let peer = map.awake_any(|c| {
         c.guid != g
             && c.entry == f.entry
             && c.alive()

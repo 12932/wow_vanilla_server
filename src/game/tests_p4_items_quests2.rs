@@ -571,7 +571,7 @@ pub(super) fn look_now(m: &mut Map, g: Guid) {
 
 /// When the wolf goes, from now, if it is to.
 fn wolf_goes_in(m: &Map) -> Option<Duration> {
-    let (at, _) = crate::game::map::event_ai::scripted(m, wolf())?.script_despawn?;
+    let (at, _) = crate::game::map::event_ai::scripted(m, wolf())?.script_despawn()?;
     Some(at.saturating_duration_since(m.now))
 }
 

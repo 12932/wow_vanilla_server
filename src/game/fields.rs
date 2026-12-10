@@ -319,6 +319,27 @@ impl Mask {
     }
 }
 
+/// The units whose health or mana fell below its maximum since it was last
+/// asked: what a map's creatures' fields tell it ([`Fields::tells_short`]),
+/// for its regeneration (`creature_combat::regenerate`), which then needn't
+/// ask every creature every update. Whatever changes a unit's fields, and
+/// however it reached them, they tell of it themselves: there is no note
+/// for a caller to forget.
+#[derive(Debug, Default)]
+pub struct FellShort(parking_lot::Mutex<Vec<Guid>>);
+
+impl FellShort {
+    /// The units told of since the last call.
+    pub fn take(&self) -> Vec<Guid> {
+        let mut told = self.0.lock();
+        if told.is_empty() {
+            Vec::new()
+        } else {
+            std::mem::take(&mut *told)
+        }
+    }
+}
+
 /// An object's update fields, with the ones changed since the last update
 /// marked dirty.
 #[derive(Debug, Clone)]
@@ -333,6 +354,9 @@ pub struct Fields {
     /// as those four fields change: the update asks of every creature,
     /// every update, whether it has anything to regenerate.
     below_max: bool,
+    /// Whom a unit's fields tell as `below_max` becomes true: its map, for
+    /// a creature in one ([`Fields::tells_short`]).
+    fell_short: Option<std::sync::Arc<FellShort>>,
 }
 
 impl Fields {
@@ -344,6 +368,7 @@ impl Fields {
             dirty: Mask::new(count),
             any_dirty: false,
             below_max: false,
+            fell_short: None,
         };
         f.set_guid(OBJECT_FIELD_GUID, guid);
         f.set_u32(OBJECT_FIELD_TYPE, type_id.type_mask());
@@ -414,8 +439,22 @@ impl Fields {
             UNIT_FIELD_HEALTH | UNIT_FIELD_POWER1 | UNIT_FIELD_MAXHEALTH | UNIT_FIELD_MAXPOWER1
         ) && matches!(self.type_id, TypeId::Unit | TypeId::Player)
         {
-            self.below_max = self.health_or_power_short();
+            let short = self.health_or_power_short();
+            if short
+                && !self.below_max
+                && let Some(to) = &self.fell_short
+            {
+                to.0.lock().push(self.get_guid(OBJECT_FIELD_GUID));
+            }
+            self.below_max = short;
         }
+    }
+
+    /// From now the fields tell `to` each time the unit's health or mana
+    /// falls below its maximum ([`Fields::below_max`] becoming true); one
+    /// short already isn't told of.
+    pub fn tells_short(&mut self, to: std::sync::Arc<FellShort>) {
+        self.fell_short = Some(to);
     }
 
     fn health_or_power_short(&self) -> bool {

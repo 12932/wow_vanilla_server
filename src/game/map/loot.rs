@@ -600,7 +600,7 @@ pub fn creature_died(map: &mut Map, creature: Guid, tapper: Guid) {
     // Killed mostly by NPCs, it carries nothing (Thistle Tea's
     // `DamageOrigin.loot_allowed?`); nor does a creature's guardian (its
     // `loot: nil`).
-    let guardian = crate::game::map::event_ai::scripted(map, creature).is_some_and(|s| s.guardian);
+    let guardian = crate::game::map::event_ai::scripted(map, creature).is_some_and(|s| s.guardian());
     let allowed = !guardian && crate::game::map::creature_combat::loot_allowed(map, creature);
     if allowed
         && t.loot_id != 0

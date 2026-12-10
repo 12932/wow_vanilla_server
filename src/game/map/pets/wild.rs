@@ -234,14 +234,14 @@ pub fn summon(
         let mut c = c.with_base();
         let scripted = c.scripted.get_or_insert_with(Default::default);
         scripted.summoner = Some(caster);
-        scripted.despawn_at = despawn;
+        scripted.arrives_despawning_at(despawn);
         if guardian {
             // It follows its summoner, as Thistle Tea's guardians do: two
             // yards off, each a twelfth of a turn on from the one before.
             let others = guardians_of(map, caster, 0).len() + i;
             let angle = (std::f32::consts::FRAC_PI_2 + std::f32::consts::FRAC_PI_6 * others as f32)
                 % std::f32::consts::TAU;
-            scripted.guardian = true;
+            scripted.arrives_a_guardian();
             scripted.despawn_type = GUARDIAN_DESPAWN;
             scripted.follow = Some((caster, GUARDIAN_FOLLOW, angle));
         } else {

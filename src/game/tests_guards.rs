@@ -280,7 +280,7 @@ async fn a_guard_goes_five_minutes_out_of_combat_or_at_death_and_wanders_meanwhi
         // Out of its fight, its five minutes begin.
         ai::enter_evade(m, g1);
         let start = m.now;
-        let due = event_ai::scripted(m, g1).and_then(|s| s.despawn_at);
+        let due = event_ai::scripted(m, g1).and_then(|s| s.despawn_at());
         assert_eq!(due, Some(start + Duration::from_secs(300)));
         m.now = start + Duration::from_secs(299);
         event_ai::update_despawns(m);

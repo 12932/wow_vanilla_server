@@ -508,9 +508,12 @@ fn id_dummy(map: &mut Map, caster: Guid, target: Guid, s: &SpellTemplate) -> boo
                 // Nothing left on it to loot, and no one's kill.
                 c.loot = None;
                 crate::game::map::tap::clear(c);
-                let s = c.scripted.get_or_insert_with(Default::default);
-                s.despawn_at = Some(now + std::time::Duration::from_secs(120));
-                s.despawn_type = 1;
+                c.scripted.get_or_insert_with(Default::default).despawn_type = 1;
+                crate::game::map::event_ai::set_despawn_at(
+                    map,
+                    target,
+                    Some(now + std::time::Duration::from_secs(120)),
+                );
             }
             map.dead_creatures.retain(|d| *d != target);
             map.visibility_dirty.insert(target);

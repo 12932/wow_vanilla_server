@@ -338,7 +338,7 @@ async fn a_group_joins_its_leaders_fight_once_on_its_clock() {
                 .map(|c| c.threat.iter().map(|(g, _)| *g).collect())
                 .unwrap_or_default()
         };
-        let clock = |m: &Map, c: Guid| m.creature(c).and_then(|c| c.engagement.clock);
+        let clock = |m: &Map, c: Guid| m.creature(c).and_then(|c| c.engagement.clock());
         let drawn = (
             foes(m, member),
             clock(m, member).is_some() && clock(m, member) == clock(m, leader),

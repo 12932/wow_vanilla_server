@@ -153,7 +153,7 @@ async fn a_magnets_spectres_come_to_it_eight_in_its_two_minutes() {
                 scripted.summoner == Some(magnet),
                 scripted.despawn_type,
                 scripted.despawn_after == Some(gm::SPECTRE_LIFETIME),
-                scripted.despawn_at == Some(now + gm::SPECTRE_LIFETIME),
+                scripted.despawn_at() == Some(now + gm::SPECTRE_LIFETIME),
                 scripted.scripted_move.map(|x| x.point),
             );
             let home = c.home;
