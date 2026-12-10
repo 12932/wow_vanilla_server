@@ -1085,6 +1085,10 @@ async fn northshires_kobolds_killed_fast_come_back_fast() {
                 .into_values()
                 .max_by_key(Vec::len)
                 .expect("Kobold Vermin");
+            // Alice among them: the crowd's cap counts the living players
+            // about the pocket, and the start is three pockets off.
+            let home = m.creature(of_spawn(m, spawns[0])).unwrap().home;
+            m.players.get_mut(&g).unwrap().movement.position = home;
             let mut times = Vec::new();
             for _ in 0..40 {
                 for s in &spawns {
