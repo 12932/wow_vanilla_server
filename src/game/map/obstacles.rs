@@ -83,6 +83,15 @@ impl Model {
         })
     }
 
+    /// The highest of its floors (the triangles that face up) at `(x, y)`
+    /// no higher than `z`, in its own space.
+    #[cfg(test)]
+    pub fn floor_under(&self, x: f32, y: f32, z: f32) -> Option<f32> {
+        let bottom = self.low[2] - 1.0;
+        self.hit([x, y, z], [x, y, bottom], true)
+            .map(|t| z + t * (bottom - z))
+    }
+
     /// The least `t` in `[0, 1]` at which the segment `a + t (b - a)`
     /// meets one of its triangles, from either face (mangos's
     /// `IntersectTriangle`, Möller and Trumbore's); only those that face up

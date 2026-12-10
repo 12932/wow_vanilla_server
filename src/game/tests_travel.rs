@@ -1,4 +1,5 @@
-//! Travelling past the starting areas: the boats' and zeppelins' clock.
+//! Travelling past the starting areas: the boats' and zeppelins' clock and
+//! their schedule.
 
 use std::time::{Duration, Instant};
 
@@ -331,4 +332,326 @@ async fn a_ships_round_takes_its_share_of_the_machines_time() {
         took < Duration::from_millis(u64::from(ROUND)).mul_f64(2.0 * 4.0 / SPEED),
         "two rounds took {took:?}"
     );
+}
+
+const LINER: u32 = 9_995;
+
+/// A liner that stops: ten seconds at a dock on the Eastern Kingdoms, five
+/// at one on Kalimdor, and round as long as its path takes.
+fn liner() -> GameData {
+    let mut d = crate::game::tests_p3_combat::data();
+    let dock = |map, x, y, delay| TaxiPathNode {
+        flags: 2,
+        delay,
+        ..node(map, x, y)
+    };
+    ship(
+        &mut d,
+        LINER,
+        81,
+        10,
+        0,
+        vec![
+            node(0, START.0, START.1 + 50.0),
+            dock(0, START.0 + 100.0, START.1 + 50.0, 10),
+            node(0, START.0 + 200.0, START.1 + 50.0),
+            node(0, START.0 + 300.0, START.1 + 50.0),
+            node(1, 900.0, 1000.0),
+            dock(1, 1000.0, 1000.0, 5),
+            node(1, 1100.0, 1000.0),
+            node(1, 1200.0, 1000.0),
+        ],
+    );
+    d
+}
+
+/// The `n` numbers after the word `key` in a schedule's line.
+fn numbers<const N: usize>(line: &str, key: &str) -> [f64; N] {
+    let words: Vec<&str> = line.split(' ').collect();
+    let at = words
+        .iter()
+        .position(|w| *w == key)
+        .unwrap_or_else(|| panic!("no {key} in {line:?}"));
+    std::array::from_fn(|i| {
+        words[at + 1 + i]
+            .parse()
+            .unwrap_or_else(|_| panic!("{key} in {line:?}"))
+    })
+}
+
+fn number(line: &str, key: &str) -> u32 {
+    let [n] = numbers::<1>(line, key);
+    n as u32
+}
+
+/// A stop's line of `route`'s schedule against the stop itself, and its
+/// times against where the route has the ship at them: docked there from
+/// `arrive` until `depart`, under way a millisecond either side.
+fn is_the_stop(line: &str, route: &Route, f: &transports::Keyframe, offset: Option<Vector3d>) {
+    assert!(
+        line.starts_with(&format!("Stop {} map {} at ", route.entry, f.map)),
+        "{line}"
+    );
+    let [x, y, z] = numbers::<3>(line, "at");
+    let (fx, fy, fz) = f.position;
+    let close = |a: f64, b: f32| (a - f64::from(b)).abs() < 0.006;
+    assert!(close(x, fx) && close(y, fy) && close(z, fz), "{line}");
+    let [facing] = numbers::<1>(line, "facing");
+    assert!((facing - f64::from(f.orientation)).abs() < 0.0001, "{line}");
+    let (arrive, depart) = (number(line, "arrive"), number(line, "depart"));
+    assert_eq!((arrive, depart), (f.arrive_ms, f.depart_ms), "{line}");
+    for t in [arrive, depart - 1] {
+        let pose = route.pose_at(t);
+        assert!(!pose.moving && pose.map == f.map, "{t}: {pose:?}");
+        assert!(
+            close(x, pose.position.x) && close(y, pose.position.y),
+            "{t}: {pose:?}"
+        );
+    }
+    for t in [arrive + route.period - 1, depart] {
+        assert!(route.pose_at(t).moving, "under way at {t}");
+    }
+    match offset {
+        Some(d) => {
+            let docked = transports::Pose {
+                map: f.map,
+                position: Vector3d {
+                    x: fx,
+                    y: fy,
+                    z: fz,
+                },
+                orientation: f.orientation,
+                moving: false,
+            };
+            let (at, _) = transports::passenger_world(d, 0.0, &docked);
+            let [x, y, z] = numbers::<3>(line, "deck");
+            assert!(close(x, at.x) && close(y, at.y) && close(z, at.z), "{line}");
+            assert!(close(z, fz + d.z), "{line}");
+        }
+        None => assert!(!line.contains(" deck "), "{line}"),
+    }
+}
+
+/// `.debug transport schedule` (decision 114): a ship's round as a bot at a
+/// dock asks for it. Its now is the world's clock into the round (25
+/// milliseconds for each of the machine's here), and each stop's line has
+/// where the ship docks, when in the round it comes and goes, and where on
+/// it a passenger may stand: the wait until it next docks is
+/// `(arrive + period - now) % period` of the world's milliseconds.
+#[tokio::test]
+async fn a_ships_schedule_tells_its_round_and_when_it_docks() {
+    let began = sped_up().await;
+    let realm = harness::realm_with(liner());
+    let route = transports::route_of(&realm, LINER)
+        .expect("its route")
+        .clone();
+    let stops: Vec<&transports::Keyframe> = route.frames.iter().filter(|f| f.stop).collect();
+    assert_eq!(
+        stops.iter().map(|f| f.map).collect::<Vec<_>>(),
+        [0, 1],
+        "a dock on each side"
+    );
+    let offset = transports::deck(transports::BOAT_DISPLAY);
+    assert!(offset.is_some(), "a boat's deck is known");
+    let mut a = Client::connect(&realm, "A");
+    a.enter("Alice", Race::Human, Class::Warrior).await;
+    // The ships that pass this map, or the one asked for.
+    for ask in [
+        ".debug transport schedule".to_owned(),
+        format!(".debug transport schedule {LINER}"),
+    ] {
+        a.clear();
+        let before = Instant::now();
+        a.say(&ask).await;
+        let ship = a.system_message(&format!("Transport {LINER} ")).await;
+        let after = Instant::now();
+        assert!(ship.ends_with(&format!(" name Route {LINER}")), "{ship}");
+        let (period, now) = (number(&ship, "period"), number(&ship, "now"));
+        assert_eq!(period, route.period);
+        // Into the round by the world's clock, reckoned from the machine's.
+        let (least, most) = (began.least(before), began.most(after));
+        let late = (f64::from(now) - least).rem_euclid(f64::from(period));
+        assert!(
+            late <= most - least,
+            "now {now} of a round of {period}: the world's clock is at {least} to {most}"
+        );
+        let pose = route.pose_at(now);
+        assert_eq!(number(&ship, "map"), pose.map, "{ship}");
+        let docked = stops
+            .iter()
+            .any(|f| f.arrive_ms <= now && now < f.depart_ms);
+        assert_eq!(docked, !pose.moving);
+        assert!(
+            ship.contains(if docked { " docked " } else { " moving " }),
+            "{ship}"
+        );
+        let d = offset.unwrap();
+        assert_eq!(
+            numbers::<3>(&ship, "offset"),
+            [f64::from(d.x), f64::from(d.y), f64::from(d.z)].map(|v| (v * 100.0).round() / 100.0),
+            "{ship}"
+        );
+        for f in &stops {
+            let line = a
+                .system_message(&format!("Stop {LINER} map {} ", f.map))
+                .await;
+            is_the_stop(&line, &route, f, offset);
+            // The wait the contract gives: docked there after it, not before.
+            let wait = (number(&line, "arrive") + period - now) % period;
+            let then = route.pose_at(now + wait);
+            assert!(!then.moving && then.map == f.map, "{then:?}");
+            if wait > 0 {
+                let before = route.pose_at(now + wait - 1);
+                assert!(before.moving || before.map != f.map, "{before:?}");
+            }
+        }
+    }
+    a.say(".debug transport schedule 1").await;
+    a.system_message("No such transport.").await;
+    a.say(".debug transport schedule 1 2").await;
+    a.system_message("Use: .debug transport schedule [entry]")
+        .await;
+}
+
+/// The five ships a bot rides on the real data (the boats of Menethil,
+/// Rut'theran and Booty Bay, the zeppelins of Durotar): each one's schedule
+/// has its round and its two docks as the inventory read them from the
+/// keyframes, a minute at each; its deck's spot is floor in the ship's own
+/// model as the bake has it, with three yards clear over it; and at each
+/// dock the pier's end is within 16 yards of that spot, at its height.
+#[test]
+#[ignore = "extended"]
+fn the_five_ships_schedules_tell_their_docks_and_their_decks_are_floors() {
+    type Dock = (u32, f32, f32, f32, f32);
+    // Entry, round (ms), and each dock: map, x, y, arrival and departure
+    // (seconds into the round).
+    const SHIPS: [(u32, u32, [Dock; 2]); 5] = [
+        // Menethil Harbor and Auberdine.
+        (
+            176_310,
+            295_579,
+            [
+                (0, -3709.5, -575.1, 43.5, 103.5),
+                (1, 6406.2, 823.1, 199.6, 259.6),
+            ],
+        ),
+        // Rut'theran Village and Auberdine.
+        (
+            176_244,
+            316_251,
+            [
+                (1, 8533.7, 1025.1, 41.9, 101.9),
+                (1, 6594.4, 759.8, 206.4, 266.4),
+            ],
+        ),
+        // Ratchet and Booty Bay.
+        (
+            20_808,
+            350_818,
+            [
+                (1, -1005.6, -3841.6, 66.8, 126.8),
+                (0, -14277.7, 582.9, 233.6, 293.6),
+            ],
+        ),
+        // Durotar and Tirisfal Glades.
+        (
+            164_871,
+            356_284,
+            [
+                (1, 1318.1, -4658.0, 49.8, 109.8),
+                (0, 2062.4, 293.0, 240.6, 300.6),
+            ],
+        ),
+        // Grom'gol and Durotar.
+        (
+            175_080,
+            303_463,
+            [
+                (0, -12464.0, 231.6, 38.6, 98.6),
+                (1, 1360.9, -4631.3, 203.5, 263.5),
+            ],
+        ),
+    ];
+    let Some(data) = crate::game::data::load::real_data() else {
+        return;
+    };
+    let routes = transports::routes_in(data);
+    let displays = [transports::BOAT_DISPLAY, transports::ZEPPELIN_DISPLAY];
+    let dir = harness::real_data("nav");
+    let models = crate::game::map::obstacles::read(&dir, displays);
+    let mut navs = ["Azeroth", "Kalimdor"].map(|name| crate::game::map::nav::Nav::open(&dir, name));
+    for (entry, period, docks) in SHIPS {
+        let route = routes
+            .iter()
+            .find(|r| r.entry == entry)
+            .unwrap_or_else(|| panic!("{entry} has a route"));
+        let display = data.gameobject_templates[&entry].display_id;
+        let offset = transports::deck(display);
+        let lines = transports::schedule(data, route);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[0].starts_with(&format!("Transport {entry} period {period} now ")));
+        assert!(number(&lines[0], "now") < period);
+        let stops: Vec<&transports::Keyframe> = route.frames.iter().filter(|f| f.stop).collect();
+        assert_eq!(stops.len(), 2, "{entry}");
+        for ((line, f), (map, x, y, arrive, depart)) in lines[1..].iter().zip(stops).zip(docks) {
+            is_the_stop(line, route, f, offset);
+            assert_eq!(f.map, map, "{line}");
+            let (fx, fy, _) = f.position;
+            assert!((fx - x).abs() < 0.1 && (fy - y).abs() < 0.1, "{line}");
+            let ms = |s: f32| (s * 1000.0) as i64;
+            assert!((i64::from(f.arrive_ms) - ms(arrive)).abs() <= 100, "{line}");
+            assert!((i64::from(f.depart_ms) - ms(depart)).abs() <= 100, "{line}");
+            let stay = f.depart_ms - f.arrive_ms;
+            assert!(
+                (59_999..=60_001).contains(&stay),
+                "a minute at the dock: {stay}"
+            );
+            // The dock's own ground is near the deck's spot, at its height:
+            // a step from the pier's end.
+            let [dx, dy, dz] = numbers::<3>(line, "deck").map(|v| v as f32);
+            let Some(nav) = navs[map as usize].as_mut() else {
+                eprintln!("passed over: no navmesh of map {map} to find {entry}'s pier on");
+                continue;
+            };
+            let mut pier: Option<(f32, Vector3d)> = None;
+            for i in -18..=18 {
+                for j in -18..=18 {
+                    let (x, y) = (dx + i as f32, dy + j as f32);
+                    if let Some(z) = nav.ground(x, y, dz)
+                        && (z - dz).abs() <= 3.0
+                    {
+                        let far = (dx - x).hypot(dy - y);
+                        if pier.is_none_or(|(d, _)| far < d) {
+                            pier = Some((far, Vector3d { x, y, z }));
+                        }
+                    }
+                }
+            }
+            let (far, at) = pier.unwrap_or_else(|| panic!("no pier by {line}"));
+            assert!(
+                far <= 16.0,
+                "{line}: the pier's end {at:?} is {far} yards off"
+            );
+            eprintln!(
+                "{entry} on map {map}: the pier's end {:.1} {:.1} {:.1}, {far:.1} yards from the deck's spot",
+                at.x, at.y, at.z
+            );
+        }
+        // The deck: within what a movement packet may carry
+        // (`movement.rs`'s `finite`), and a floor of the model with nothing
+        // over it for three yards.
+        let d = offset.unwrap_or_else(|| panic!("the deck of display {display} is known"));
+        assert!(d.x.abs() <= 50.0 && d.y.abs() <= 50.0 && d.z.abs() <= 100.0);
+        let Some(model) = models.get(&display) else {
+            eprintln!("passed over: no model of display {display} in the bake");
+            continue;
+        };
+        for above in [1.0, 3.0] {
+            let floor = model.floor_under(d.x, d.y, d.z + above);
+            assert!(
+                floor.is_some_and(|f| (f - d.z).abs() < 0.25),
+                "display {display}: the floor under {above} over {d:?} is {floor:?}"
+            );
+        }
+    }
 }

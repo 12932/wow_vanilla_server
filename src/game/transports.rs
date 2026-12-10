@@ -565,6 +565,97 @@ pub fn route_of(realm: &Realm, entry: u32) -> Option<&Route> {
     routes(realm).iter().find(|r| r.entry == entry)
 }
 
+/// A ship's round as a bot at a dock asks for it (`.debug transport
+/// schedule`, decision 114): where it is in its round now, and each stop
+/// with when it docks there and leaves. Every time is in milliseconds of
+/// the world's clock ([`crate::game::world_ms`], the clock the ship keeps
+/// and its create's path time tells): a wait is that many of the
+/// machine's divided by `WVS_SPEED`.
+///
+/// ```text
+/// Transport <entry> period <ms> now <ms> map <id> docked|moving [offset <x> <y> <z>] name <its route's>
+/// Stop <entry> map <id> at <x> <y> <z> facing <radians> arrive <ms> depart <ms> [deck <x> <y> <z>]
+/// ```
+///
+/// `now` is into the round, as are `arrive` and `depart`: the ship is
+/// docked at a stop while `arrive <= now < depart`, and next docks there
+/// in `(arrive + period - now) % period`. `at` and `facing` are the ship's
+/// own place while docked. `offset` is where a passenger may stand, in the
+/// ship's frame (a movement packet's place on deck), for a model whose
+/// deck is known ([`deck`]); `deck` is that place in the world while the
+/// ship is docked at the stop.
+pub fn schedule(data: &crate::game::data::GameData, route: &Route) -> Vec<String> {
+    let now = crate::game::world_ms() % route.period;
+    let pose = route.pose_at(now);
+    let offset = data
+        .gameobject_templates
+        .get(&route.entry)
+        .and_then(|t| deck(t.display_id));
+    let name = data
+        .transports
+        .iter()
+        .find(|t| t.entry == route.entry)
+        .map_or("", |t| t.name.as_str());
+    let mut lines = vec![format!(
+        "Transport {} period {} now {now} map {} {}{} name {name}",
+        route.entry,
+        route.period,
+        pose.map,
+        if pose.moving { "moving" } else { "docked" },
+        offset.map_or_else(String::new, |d| format!(
+            " offset {:.2} {:.2} {:.2}",
+            d.x, d.y, d.z
+        )),
+    )];
+    for f in route.frames.iter().filter(|f| f.stop) {
+        let (x, y, z) = f.position;
+        let docked = Pose {
+            map: f.map,
+            position: Vector3d { x, y, z },
+            orientation: f.orientation,
+            moving: false,
+        };
+        lines.push(format!(
+            "Stop {} map {} at {x:.2} {y:.2} {z:.2} facing {:.4} arrive {} depart {}{}",
+            route.entry,
+            f.map,
+            f.orientation,
+            f.arrive_ms,
+            f.depart_ms,
+            offset.map_or_else(String::new, |d| {
+                let (at, _) = passenger_world(d, 0.0, &docked);
+                format!(" deck {:.2} {:.2} {:.2}", at.x, at.y, at.z)
+            }),
+        ));
+    }
+    lines
+}
+
+/// Where a passenger may stand on a ship of this display, in the ship's
+/// own frame (the place on deck a movement packet carries: x along the
+/// keel, z up from the ship's own place): a spot of open floor, read from
+/// the model's collision as the bake has it (decision 114).
+/// `None` for a model whose deck isn't known.
+pub fn deck(display: u32) -> Option<Vector3d> {
+    let (x, y, z) = match display {
+        // `transportship.wmo`, the three boats: the middle of the waist,
+        // between the rail's two gaps (at x -1, y 11.5 either side) that a
+        // pier's plank meets.
+        BOAT_DISPLAY => BOAT_DECK,
+        // `transport_zeppelin.wmo`, the two zeppelins: the middle of the
+        // gondola's floor, between its two doors (at x 0, y 0 and -16)
+        // that a tower's platform meets.
+        ZEPPELIN_DISPLAY => ZEPPELIN_DECK,
+        _ => return None,
+    };
+    Some(Vector3d { x, y, z })
+}
+
+pub const BOAT_DISPLAY: u32 = 3015;
+pub const ZEPPELIN_DISPLAY: u32 = 3031;
+const BOAT_DECK: V3 = (-6.0, 0.0, 6.1);
+const ZEPPELIN_DECK: V3 = (0.0, -8.0, -18.0);
+
 /// A transport's entry from its GUID: a boat's or zeppelin's is its
 /// counter (its GUID has no entry of its own), an elevator's its entry.
 pub fn entry_of(g: Guid) -> u32 {

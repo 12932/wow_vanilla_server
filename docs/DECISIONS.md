@@ -2409,4 +2409,69 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        callers put back on `uptime_ms` the last two fail (a path time of 446 where 10,299 to 11,221 was due; no
        second create in 20 s). The transport tests there were pass as they did.
 
+114. **`.debug transport schedule`: a ship's round, as a bot at a dock asks for it** (2026-12-10; `feat/travel`). A
+     bot that reaches a dock must know where the ship is in its round and when it next docks here and on the far
+     side.
+     - **What a real client has is not enough at the dock**: a ship's create carries its path's time (the world's
+       milliseconds, decision 113) and `GAMEOBJECT_LEVEL` its round's length, and the stops follow from the path's
+       nodes and the template's speed and acceleration by vmangos's keyframes (`Route::build`). But a create
+       reaches only the players on the ship's own map: at Menethil, with the boat at Auberdine, there is none;
+       and peon has no port of `Route::build`. So the least was added: a command that answers from anywhere and
+       changes nothing.
+     - **The command**: `.debug transport schedule` answers for every ship whose route passes the map the asker
+       is on; `.debug transport schedule <entry>` for that ship, from any map (`No such transport.` otherwise). A
+       game master's, as every bot is. Each line is its own system message:
+
+           Transport <entry> period <ms> now <ms> map <id> docked|moving [offset <x> <y> <z>] name <to the line's end>
+           Stop <entry> map <id> at <x> <y> <z> facing <radians> arrive <ms> depart <ms> [deck <x> <y> <z>]
+
+     - **The contract**:
+       - Every time is in milliseconds of the world's clock (`game::world_ms`, the clock the ship keeps): the
+         machine's times `WVS_SPEED`. A wait of `w` of them is `w / WVS_SPEED` of the machine's; peon's own
+         clock, at the same speed, counts the same.
+       - `period`: the round's length. `now`: how far into the round the ship is as the server answers
+         (`world_ms % period`; a create's path time modulo the period is the same count).
+       - `map`: the map the ship is on now; `docked` or `moving`.
+       - A `Stop` line for each stop, in the round's order: `map` and `at`, the ship's own place docked there
+         (yards, the world's axes); `facing`, its orientation there; `arrive` and `depart`, into the round. The
+         ship is docked there while `arrive <= now < depart`, and next docks there in
+         `(arrive + period - now) % period`. Each of the five ships stops a minute at each of its two docks.
+       - `offset`: where a passenger may stand, in the ship's own frame (yards): the transport position a
+         movement packet carries. `deck`: that place in the world while the ship is docked at the stop (`at`
+         plus the offset turned by `facing`). Both are left out for a model whose deck isn't known.
+       - Yards have two decimals, radians four; the name runs to the line's end.
+     - **Where a passenger may stand** (`transports::deck`, by display), read from each model's collision as the
+       bake has it (`data/nav/models`, the frame a movement packet's offset is in):
+       - The three boats (176310, 176244, 20808; display 3015, `transportship.wmo`): offset `-6 0 6.1`, the
+         middle of the waist, the open main deck (its floor at z 6.1 for x from -12 to 2 and y within 8 either
+         side). The rail's two gaps, where a pier's plank meets the ship, are at `-1 ±11.5 6.1`.
+       - The two zeppelins (164871, 175080; display 3031, `transport_zeppelin.wmo`): offset `0 -8 -18`, the
+         middle of the gondola's floor (z -17.8 to -18 for x from -6 to 8 and y from -14 to 0: the model hangs
+         to one side of its origin). Its two doors, where a tower's platform meets it, are at `0 0` and
+         `0 -16`, a step up (z -16.5).
+       - The pier's side differs by dock (the navmesh's ground nearest each, by a probe run once and not kept):
+         Menethil -y and Auberdine +y (176310); Rut'theran -y and Auberdine -y (176244); Ratchet -y and Booty
+         Bay +y (20808); Durotar and Tirisfal the door at y 0 (164871); Grom'gol the door at y -16 and Durotar
+         the one at y 0 (175080). The pier's end is 1 to 2.3 yards from that gap or door, and from the offset 8
+         to 9 yards (the zeppelins) or 11 to 13.5 (the boats).
+       - A rider aboard may claim any place on that floor: a move that says it is on a transport is not checked
+         for speed (`movement.rs`). The step off is checked as any move is, from where the ship last carried
+         the rider (a game master's moves are not checked at all): a run of 7 has 20.5 yards at most with the
+         defaults (`[anticheat]`), so the offset is a step from either side's pier, and from the gap or door on
+         the pier's side it is 1 to 2.3 yards.
+       - The tram's car (display 3831) has a floor too (z -10.5 to -11.3 in its own frame, level with the
+         platform where it stands), but no schedule: it is no ship (decision 116).
+     - **The alternatives**: a line in a file for the runner (it could tell the stops, but not `now`: the runner
+       doesn't know when the server's clock began); or a port of `Route::build` in peon with the ship's phase
+       read from a create, which is the bots' side and needs the ship on the bot's map first.
+     - Tests: `a_ships_schedule_tells_its_round_and_when_it_docks` (`tests_travel`, the world at 25: `now`
+       against the machine's clock times 25; each stop's line against the route's keyframes and against where
+       the route has the ship at `arrive`, `depart` and a millisecond either side; the wait the contract gives
+       ends docked there) and, extended, on the real data,
+       `the_five_ships_schedules_tell_their_docks_and_their_decks_are_floors` (176310, 176244, 20808, 164871,
+       175080: the rounds, docks and times the inventory read, a minute at each dock; each deck's spot a floor of
+       the model with three yards clear over it; at each dock the navmesh's ground within 16 yards of the spot,
+       at its height). The models and the navmesh are the bake's: run on a data folder without them, those two
+       checks are passed over and it says so.
+
 ## Left for later, and why
