@@ -382,6 +382,25 @@ fn avoids_breaking(map: &Map, g: Guid, v: Guid) -> bool {
     })
 }
 
+/// The furthest `g` notices anyone from, whatever their level (mangos's
+/// `PetAI::MoveInLineOfSight`, `GetAttackDistance`: its detection range, a
+/// yard more for each level it has over its quarry, 25 at most): no
+/// `ai::attack_distance` of its is more.
+pub(crate) fn notice_range(map: &Map, g: Guid) -> f32 {
+    map.creature(g).map_or(0.0, |c| {
+        let detection = map
+            .realm
+            .data
+            .creature_template(c.entry)
+            .map_or(20.0, |t| t.detection_range);
+        let modifier = c
+            .auras
+            .sum(crate::game::map::auras::AURA_MOD_DETECT_RANGE)
+            .max(0) as f32;
+        (detection + 25.0 + modifier).max(5.0) * map.cfg.creatures.aggro_rate
+    })
+}
+
 fn acquire_any(map: &Map, g: Guid, owner: Guid, aggressive: bool) -> Option<Guid> {
     let pos = map.position_of(g)?;
     let nearest = |list: Vec<Guid>| {
@@ -418,21 +437,7 @@ fn acquire_any(map: &Map, g: Guid, owner: Guid, aggressive: bool) -> Option<Guid
     if pick.is_some() || !aggressive {
         return pick;
     }
-    // As far as its level lets it notice (mangos's `PetAI::MoveInLineOfSight`,
-    // `GetAttackDistance`: its detection range, a yard more for each level
-    // it has over its quarry, 25 at most).
-    let search = map.creature(g).map_or(0.0, |c| {
-        let detection = map
-            .realm
-            .data
-            .creature_template(c.entry)
-            .map_or(20.0, |t| t.detection_range);
-        let modifier = c
-            .auras
-            .sum(crate::game::map::auras::AURA_MOD_DETECT_RANGE)
-            .max(0) as f32;
-        (detection + 25.0 + modifier).max(5.0) * map.cfg.creatures.aggro_rate
-    });
+    let search = notice_range(map, g);
     let reach = |v: Guid| {
         map.unit_fields(v)
             .map_or(0.0, |f| f.get_f32(UNIT_FIELD_COMBATREACH))
@@ -441,6 +446,23 @@ fn acquire_any(map: &Map, g: Guid, owner: Guid, aggressive: bool) -> Option<Guid
     map.grid
         .around(pos.x, pos.y, search)
         .filter(|v| (guid::is_unit(*v) || guid::is_player(*v)) && *v != g && *v != owner)
+        // None further off than the furthest it notices anyone from: the
+        // look below asks as much of each, by its level, but after its
+        // side and its template, and the cells around hold every unit of
+        // a block 150 yards a side, most of them further than that. (The
+        // Imp Minions of Eastern Kingdoms' five demon trainers, guardians
+        // that look each update, took 72 us of every update at a speed of
+        // 25 so.)
+        .filter(|v| {
+            let near = map.position_of(*v).is_some_and(|p| dist(p, pos) <= search);
+            debug_assert!(
+                near || !map.position_of(*v).is_some_and(|p| {
+                    dist(p, pos) <= crate::game::map::ai::attack_distance(map, g, *v)
+                }),
+                "{g} notices {v} from further than pets::ai::notice_range has it look"
+            );
+            near
+        })
         .filter(|v| {
             // Hostile creatures, and enemy players the rules let it fight;
             // never a civilian, whose death is a dishonorable kill

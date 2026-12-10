@@ -85,9 +85,12 @@ pub fn fade_changed(map: &mut Map, unit: Guid) {
             .map(|(h, x)| (x.amount * h.stacks.max(1) as i32) as f32)
             .sum()
     });
-    // One with a threat list is awake (`Map::awake`).
-    let fighting: Vec<Guid> =
-        map.awake_where(|c| c.threat.iter().any(|(g, _)| *g == unit), |_, c| c.guid);
+    let fighting: Vec<Guid> = map
+        .creatures
+        .iter()
+        .filter(|(_, c)| c.threat.iter().any(|(g, _)| *g == unit))
+        .map(|(_, c)| c.guid)
+        .collect();
     for c in fighting {
         set_temporary(map, c, unit, total);
     }
