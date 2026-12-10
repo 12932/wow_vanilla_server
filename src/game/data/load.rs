@@ -1790,6 +1790,7 @@ fn load_spells(db: &Connection, dbc: Option<&Connection>, data: &mut GameData) {
                     c.f32("dmgMultiplier2"),
                     c.f32("dmgMultiplier3"),
                 ],
+                level_power: None,
             };
             (c.i64("build"), t)
         },

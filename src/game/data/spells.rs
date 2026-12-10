@@ -90,6 +90,14 @@ pub struct SpellTemplate {
     pub dmg_class: u32,
     pub prevention_type: u32,
     pub dmg_multiplier: [f32; 3],
+    /// On a spell that scales with its caster's level
+    /// ([`ATTR_LEVEL_DAMAGE_CALCULATION`]): what a creature of class 1
+    /// strikes for at each level (`creature_classlevelstats`' melee damage,
+    /// by level; nothing where the table has no row), which its points go
+    /// by (`spells::points_with`). Put there as a realm takes its data
+    /// (`GameData::link_level_power`), not part of a snapshot.
+    #[cfg_attr(test, serde(skip))]
+    pub level_power: Option<std::sync::Arc<[f32]>>,
 }
 
 /// `Attributes`: the spell is a passive one.

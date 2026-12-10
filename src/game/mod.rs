@@ -1745,9 +1745,10 @@ impl Realm {
         config: RealmConfig,
         store: Store,
         startup: Startup,
-        data: GameData,
+        mut data: GameData,
         users: Option<crate::auth::UserCache>,
     ) -> Arc<Self> {
+        data.link_level_power();
         let registry = Registry::new();
         let social = social::Social::load(&startup.records);
         {

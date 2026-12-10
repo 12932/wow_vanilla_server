@@ -397,6 +397,354 @@ async fn a_spells_cost_goes_by_its_rank_then_its_modifiers_in_order() {
     assert_eq!(cheap, (2, 0), "2.7 truncated; scaled below nothing");
 }
 
+/// Creature spells of a twentieth level that go by their caster's level,
+/// their points, dice, level and attributes as the data has them (their
+/// cast times and durations the kit's): a Scarlet Initiate's Fireball,
+/// Grik'nir the Cold's Frost Shock, a Burning Blade Cultist's Immolate, a
+/// Moonkin Oracle's Regrowth and a creature's Power Word: Shield. Made up
+/// beside them: the Fireball without the attribute, and a blow of a share
+/// of the weapon's damage that knocks back and burns, with it. With them,
+/// what a creature of class 1 strikes for at the levels the tests cast at
+/// and the spells' own, as `creature_classlevelstats` has it; none for the
+/// seventh level.
+const FIREBALL: u32 = 20_793;
+const FROST_SHOCK: u32 = 21_030;
+const IMMOLATE: u32 = 11_962;
+const REGROWTH: u32 = 16_561;
+const SHIELD_WORD: u32 = 11_835;
+const PLAIN_FIREBALL: u32 = 990_968;
+const KNOCKING_BLOW: u32 = 990_969;
+
+fn by_level(d: &mut GameData) {
+    use crate::game::data::spells::ATTR_LEVEL_DAMAGE_CALCULATION;
+    use crate::game::map::auras::{
+        AURA_MOD_DECREASE_SPEED, AURA_PERIODIC_DAMAGE, AURA_PERIODIC_HEAL, AURA_SCHOOL_ABSORB,
+    };
+    for (level, melee_damage) in [
+        (3, 3.25816),
+        (4, 4.50155),
+        (5, 6.0127),
+        (10, 15.2392),
+        (13, 21.4254),
+        (20, 34.2057),
+        (60, 120.906),
+    ] {
+        d.class_level_stats.insert(
+            (1, level),
+            crate::game::data::ClassLevelStats {
+                melee_damage,
+                ..Default::default()
+            },
+        );
+    }
+    let of_twenty = |id: u32, school: u32| {
+        let mut s = bare(id, school);
+        s.base_level = 20;
+        s.spell_level = 20;
+        s.attributes[0] |= ATTR_LEVEL_DAMAGE_CALCULATION;
+        s
+    };
+    // From `low` to `high`, the die's sides between them.
+    let rolled = |low: i32, high: i32| SpellEffect {
+        die_sides: high - low + 1,
+        ..damage(low)
+    };
+    let every_3s = |aura_kind: u32, amount: i32, target: u32| SpellEffect {
+        amplitude: 3_000,
+        ..aura(aura_kind, 0, amount, target)
+    };
+    let mut fireball = of_twenty(FIREBALL, 2);
+    effect(&mut fireball, 0, rolled(74, 98));
+    let mut plain = fireball.clone();
+    plain.id = PLAIN_FIREBALL;
+    plain.attributes[0] &= !ATTR_LEVEL_DAMAGE_CALCULATION;
+    let mut frost_shock = of_twenty(FROST_SHOCK, 4);
+    frost_shock.duration_index = LASTS_5S;
+    effect(
+        &mut frost_shock,
+        0,
+        aura(AURA_MOD_DECREASE_SPEED, 0, -50, 6),
+    );
+    effect(&mut frost_shock, 1, rolled(96, 116));
+    let mut immolate = of_twenty(IMMOLATE, 2);
+    immolate.duration_index = LASTS_15S;
+    effect(&mut immolate, 0, every_3s(AURA_PERIODIC_DAMAGE, 14, 6));
+    effect(&mut immolate, 1, damage(48));
+    let mut regrowth = of_twenty(REGROWTH, 3);
+    regrowth.duration_index = LASTS_15S;
+    effect(
+        &mut regrowth,
+        0,
+        SpellEffect {
+            effect: spells::EFFECT_HEAL,
+            target_a: 21,
+            ..rolled(198, 230)
+        },
+    );
+    effect(&mut regrowth, 1, every_3s(AURA_PERIODIC_HEAL, 30, 21));
+    let mut shield = of_twenty(SHIELD_WORD, 1);
+    shield.duration_index = LASTS_15S;
+    effect(&mut shield, 0, aura(AURA_SCHOOL_ABSORB, 127, 116, 21));
+    let mut blow = of_twenty(KNOCKING_BLOW, 2);
+    let at_its_target = |kind: u32, amount: i32| SpellEffect {
+        effect: kind,
+        ..damage(amount)
+    };
+    effect(
+        &mut blow,
+        0,
+        at_its_target(spells::EFFECT_WEAPON_PERCENT_DAMAGE, 150),
+    );
+    effect(&mut blow, 1, at_its_target(spells::EFFECT_KNOCK_BACK, 100));
+    effect(&mut blow, 2, damage(100));
+    insert(
+        d,
+        [
+            fireball,
+            plain,
+            frost_shock,
+            immolate,
+            regrowth,
+            shield,
+            blow,
+        ],
+    );
+}
+
+/// What `spell` of `caster`'s takes off `target` at full health, a second
+/// given to it.
+fn dealt(
+    m: &mut crate::game::map::Map,
+    caster: wow_world_messages::Guid,
+    spell: u32,
+    target: wow_world_messages::Guid,
+) -> u32 {
+    let full = m
+        .unit_fields(target)
+        .map_or(0, |f| f.get_u32(UNIT_FIELD_MAXHEALTH));
+    kit::set_health(m, target, full);
+    spells::cast_triggered(m, caster, spell, Some(target));
+    kit::pass(m, 1_000);
+    full - kit::health(m, target)
+}
+
+/// The least and the most of six hundred casts: enough that a die shows
+/// each of its ends (an end that is one side in twenty-five is missed once
+/// in 10^10 runs).
+fn dealt_between(
+    m: &mut crate::game::map::Map,
+    caster: wow_world_messages::Guid,
+    spell: u32,
+    target: wow_world_messages::Guid,
+) -> (u32, u32) {
+    let hits: Vec<u32> = (0..600).map(|_| dealt(m, caster, spell, target)).collect();
+    (
+        hits.iter().copied().min().unwrap_or(0),
+        hits.iter().copied().max().unwrap_or(0),
+    )
+}
+
+/// A spell made for creatures of any level (vmangos's
+/// `SPELL_ATTR_SCALES_WITH_CREATURE_LEVEL`) lands by its caster's own
+/// level, as vmangos's `SpellCaster::CalculateSpellEffectValue` has it: its
+/// points by what a creature of class 1 strikes for at the caster's level
+/// over what one strikes for at the spell's, truncated. A Scarlet
+/// Initiate's Fireball of 74 to 98 is 9 to 12 at its fourth level (4.50155
+/// over 34.2057) and 7 to 9 at its third, 261 to 346 at the sixtieth; the
+/// same Fireball without the attribute, of no level, or cast at a level the
+/// table has no row for, is 74 to 98.
+#[tokio::test]
+async fn a_spell_that_goes_by_its_casters_level_lands_for_its_share() {
+    let realm = fast_realm(by_level);
+    let (_c, a, map) = human(&realm, "P6LD", "Scorched", Class::Warrior).await;
+    let out = map
+        .query(move |m| {
+            // At the sixtieth level, for health enough to take each cast.
+            kit::ready(m, a, 60, &[]);
+            let fourth = kit::dummy(m, a, 4, 5.0);
+            let third = kit::dummy(m, a, 3, 5.0);
+            let sixtieth = kit::dummy(m, a, 60, 5.0);
+            let scaled = (
+                dealt_between(m, fourth, FIREBALL, a),
+                dealt_between(m, third, FIREBALL, a),
+                dealt_between(m, sixtieth, FIREBALL, a),
+            );
+            let plain = dealt_between(m, fourth, PLAIN_FIREBALL, a);
+            let seventh = kit::dummy(m, a, 7, 5.0);
+            let rowless = dealt_between(m, seventh, FIREBALL, a);
+            // Of no level: mangos leaves it be.
+            let mut levelless = m.realm.data.spells.get(FIREBALL).cloned().unwrap();
+            levelless.spell_level = 0;
+            levelless.base_level = 0;
+            let rolls: Vec<i32> = (0..2_000)
+                .map(|_| spells::points(&levelless, 0, 4))
+                .collect();
+            let levelless = (
+                rolls.iter().copied().min().unwrap_or(0),
+                rolls.iter().copied().max().unwrap_or(0),
+            );
+            (scaled, plain, rowless, levelless)
+        })
+        .await
+        .unwrap();
+    let (scaled, plain, rowless, levelless) = out;
+    assert_eq!(
+        scaled,
+        ((9, 12), (7, 9), (261, 346)),
+        "at the fourth level, the third, the sixtieth"
+    );
+    assert_eq!(plain, (74, 98), "without the attribute");
+    assert_eq!(rowless, (74, 98), "at a level without a row");
+    assert_eq!(levelless, (74, 98), "of no level");
+}
+
+/// The effects vmangos leaves out keep their points: a slow (Frost Shock's
+/// half speed, whose damage beside it is scaled: 96 to 116 is 16 to 20 at
+/// Grik'nir's fifth level), a share of the weapon's damage and a knock back
+/// (a third effect's 100 beside them is 17).
+#[tokio::test]
+async fn a_slow_a_weapons_share_and_a_knock_back_keep_their_points() {
+    let realm = fast_realm(by_level);
+    let (_c, a, map) = human(&realm, "P6LK", "Chilled", Class::Warrior).await;
+    let out = map
+        .query(move |m| {
+            // At the sixtieth level, for health enough to take each cast.
+            kit::ready(m, a, 60, &[]);
+            let fifth = kit::dummy(m, a, 5, 5.0);
+            let shock = dealt_between(m, fifth, FROST_SHOCK, a);
+            let slow = kit::holder(m, a, FROST_SHOCK).map(|h| h.effects[0].amount);
+            let blow = m.realm.data.spells.get(KNOCKING_BLOW).cloned().unwrap();
+            let points: Vec<i32> = (0..3).map(|i| spells::points(&blow, i, 5)).collect();
+            (shock, slow, points)
+        })
+        .await
+        .unwrap();
+    let (shock, slow, points) = out;
+    assert_eq!(shock, (16, 20), "the shock's damage");
+    assert_eq!(slow, Some(-50), "its slow");
+    assert_eq!(
+        points,
+        [150, 100, 17],
+        "the weapon's share, the knock back, the burn"
+    );
+}
+
+/// What lasts, heals and shields is scaled as what strikes: Immolate's 48
+/// and 14 every three seconds are 21 and 6 at a Burning Blade Cultist's
+/// tenth level, the tick dealt as the aura has it; Regrowth's 198 to 230
+/// and 30 every three seconds are 124 to 144 and 18 at a Moonkin Oracle's
+/// thirteenth; Power Word: Shield's 116 is 51 at the tenth.
+#[tokio::test]
+async fn a_tick_a_heal_and_a_shield_go_by_their_casters_level() {
+    let realm = fast_realm(by_level);
+    let (_c, a, map) = human(&realm, "P6LT", "Smouldering", Class::Warrior).await;
+    let out = map
+        .query(move |m| {
+            // At the sixtieth level, for health enough to take each cast.
+            kit::ready(m, a, 60, &[]);
+            let tenth = kit::dummy(m, a, 10, 5.0);
+            let struck = dealt(m, tenth, IMMOLATE, a);
+            let burning = kit::holder(m, a, IMMOLATE).map(|h| h.effects[0].amount);
+            let before = kit::health(m, a);
+            kit::tick_now(m, a, IMMOLATE);
+            let tick = before - kit::health(m, a);
+            let thirteenth = kit::dummy(m, a, 13, 8.0);
+            // The heal's ends are one side each of thirty-three.
+            let heals: Vec<u32> = (0..1_500)
+                .map(|_| {
+                    crate::game::map::auras::remove_spell(m, thirteenth, REGROWTH, None);
+                    kit::set_health(m, thirteenth, 1_000);
+                    spells::cast_triggered(m, thirteenth, REGROWTH, Some(thirteenth));
+                    kit::health(m, thirteenth) - 1_000
+                })
+                .collect();
+            let healed = (
+                heals.iter().copied().min().unwrap_or(0),
+                heals.iter().copied().max().unwrap_or(0),
+            );
+            let mending = kit::holder(m, thirteenth, REGROWTH).map(|h| h.effects[0].amount);
+            spells::cast_triggered(m, tenth, SHIELD_WORD, Some(tenth));
+            let shield = kit::holder(m, tenth, SHIELD_WORD).map(|h| h.effects[0].amount);
+            (struck, burning, tick, healed, mending, shield)
+        })
+        .await
+        .unwrap();
+    let (struck, burning, tick, healed, mending, shield) = out;
+    assert_eq!((struck, burning, tick), (21, Some(6), 6), "Immolate");
+    assert_eq!((healed, mending), ((124, 144), Some(18)), "Regrowth");
+    assert_eq!(shield, Some(51), "Power Word: Shield");
+}
+
+/// On the real data, the starting areas' casters, each casting what its own
+/// spell list has, at its own levels. A Scarlet Initiate's Fireball (20793;
+/// 74 to 98 unscaled, two of which killed any player of the fifth level)
+/// lands for 9 to 12 at the fourth level and 7 to 9 at the third; a
+/// Bristleback Shaman's Lightning Bolt (9532; 64 to 86) for 8 to 11 and 6
+/// to 8; Grik'nir the Cold's Frost Shock (21030; 96 to 116) for 16 to 20 at
+/// the fifth, its slow a half as it was; Sarkoth's Poison (11918), 6 every
+/// three seconds, comes to 0.79 at his fourth level and ticks for nothing.
+#[tokio::test]
+#[ignore = "extended"]
+async fn the_starting_areas_casters_land_by_their_own_levels() {
+    const SCARLET_INITIATE: u32 = 1507;
+    const BRISTLEBACK_SHAMAN: u32 = 2953;
+    const GRIKNIR_THE_COLD: u32 = 808;
+    const SARKOTH: u32 = 3281;
+    const LIGHTNING_BOLT: u32 = 9532;
+    const POISON: u32 = 11_918;
+    if !kit::have_data() {
+        return;
+    }
+    let realm = kit::realm();
+    let (_c, a, map) = kit::player(&realm, "P6LR", "Singed", Race::Human, Class::Warrior).await;
+    let out = map
+        .query(move |m| {
+            kit::ready(m, a, 60, &[]);
+            let data = m.realm.data.clone();
+            let listed = [
+                (SCARLET_INITIATE, FIREBALL),
+                (BRISTLEBACK_SHAMAN, LIGHTNING_BOLT),
+                (GRIKNIR_THE_COLD, FROST_SHOCK),
+                (SARKOTH, POISON),
+            ]
+            .iter()
+            .all(|(entry, spell)| {
+                data.creature_template(*entry)
+                    .and_then(|t| data.spells.creature_spells.get(&t.spell_list_id))
+                    .is_some_and(|l| l.iter().any(|s| s.spell == *spell))
+            });
+            let between = |m: &mut crate::game::map::Map, entry: u32, level: u8, spell: u32| {
+                let caster = kit::spawn(m, a, entry, level, 5.0);
+                dealt_between(m, caster, spell, a)
+            };
+            let landed = [
+                between(m, SCARLET_INITIATE, 4, FIREBALL),
+                between(m, SCARLET_INITIATE, 3, FIREBALL),
+                between(m, BRISTLEBACK_SHAMAN, 4, LIGHTNING_BOLT),
+                between(m, BRISTLEBACK_SHAMAN, 3, LIGHTNING_BOLT),
+                between(m, GRIKNIR_THE_COLD, 5, FROST_SHOCK),
+            ];
+            let slow = kit::holder(m, a, FROST_SHOCK).map(|h| h.effects[0].amount);
+            let sarkoth = kit::spawn(m, a, SARKOTH, 4, 5.0);
+            spells::cast_triggered(m, sarkoth, POISON, Some(a));
+            let poison = kit::holder(m, a, POISON).map(|h| h.effects[0].amount);
+            let before = kit::health(m, a);
+            kit::tick_now(m, a, POISON);
+            (listed, landed, slow, poison, before - kit::health(m, a))
+        })
+        .await
+        .unwrap();
+    let (listed, landed, slow, poison, tick) = out;
+    assert!(listed, "each its own spell");
+    assert_eq!(
+        landed,
+        [(9, 12), (7, 9), (8, 11), (6, 8), (16, 20)],
+        "the Initiate's, the Shaman's, Grik'nir's"
+    );
+    assert_eq!(slow, Some(-50), "Grik'nir's slow");
+    assert_eq!((poison, tick), (Some(0), 0), "Sarkoth's Poison");
+}
+
 /// A dodged ability gives back 80% of what was paid for it, truncated
 /// (mangos-classic's `Spell::finish`, decision 98): of the cost a charged
 /// modifier cut, which is spent; nothing when a modifier made it free, nor

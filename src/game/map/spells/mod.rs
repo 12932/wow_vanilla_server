@@ -620,9 +620,11 @@ pub fn points(s: &SpellTemplate, index: usize, level: u32) -> i32 {
     points_with(s, index, level, 0)
 }
 
-/// An effect's points with `combo` combo points.
+/// An effect's points with `combo` combo points, by its caster's level
+/// for a spell that scales with it.
 pub fn points_with(s: &SpellTemplate, index: usize, level: u32, combo: u8) -> i32 {
     let e = &s.effects[index];
+    let own = level;
     let level = level
         .min(if s.max_level > 0 {
             s.max_level
@@ -639,7 +641,48 @@ pub fn points_with(s: &SpellTemplate, index: usize, level: u32, combo: u8) -> i3
     } else {
         low
     };
-    e.base_points + dice + per_level + (e.points_per_combo_point * f32::from(combo)) as i32
+    let points =
+        e.base_points + dice + per_level + (e.points_per_combo_point * f32::from(combo)) as i32;
+    by_caster_level(s, index, own, points)
+}
+
+/// The points of a spell that scales with its caster's level (vmangos's
+/// `SPELL_ATTR_SCALES_WITH_CREATURE_LEVEL`), at `level`, the caster's own:
+/// such a spell is one of a set level (nearly all the twentieth) handed to
+/// creatures of every level, a Scarlet Initiate of the third as a creature
+/// of the sixtieth, and its points are a creature's of the spell's level.
+/// They go by what a creature of class 1 strikes for at the caster's level
+/// over what one strikes for at the spell's (`creature_classlevelstats`'
+/// melee damage), truncated, as vmangos's
+/// `SpellCaster::CalculateSpellEffectValue` has it: the class is 1
+/// whatever the caster's, and a player made to cast one is scaled as a
+/// creature is (the Six Demon Bag's Fireball and Frostbolt). What it costs
+/// goes by the level too (`spell_cost`). A share of the weapon's damage, a
+/// knock back and a slow keep their points, and so does any effect when
+/// the table has no row for either level (where vmangos would crash).
+/// vmangos scales after the spell modifiers of the caster's player; no
+/// spell a player learns or a pet has carries the attribute, so no
+/// modifier comes before it.
+fn by_caster_level(s: &SpellTemplate, index: usize, level: u32, points: i32) -> i32 {
+    let e = &s.effects[index];
+    if !s.attr(0, sd::ATTR_LEVEL_DAMAGE_CALCULATION)
+        || s.spell_level == 0
+        || matches!(e.effect, EFFECT_WEAPON_PERCENT_DAMAGE | EFFECT_KNOCK_BACK)
+        || (e.effect == EFFECT_APPLY_AURA && e.aura == auras::AURA_MOD_DECREASE_SPEED)
+    {
+        return points;
+    }
+    let power = |level: u32| {
+        s.level_power
+            .as_deref()
+            .and_then(|table| table.get(level as usize))
+            .copied()
+            .filter(|power| *power > 0.0)
+    };
+    match (power(level), power(s.spell_level)) {
+        (Some(casters), Some(spells)) => (points as f32 * (casters / spells)) as i32,
+        _ => points,
+    }
 }
 
 /// The projectile a player's spell of the ranged slot shows (Aimed Shot,
