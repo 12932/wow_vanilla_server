@@ -1799,7 +1799,7 @@ pub fn choose_reward(map: &mut Map, player: Guid, giver: Guid, quest: u32, choic
 /// too if `banked` (an abandoned quest's items, as Thistle Tea's
 /// `QuestItems.abandon`); a turn-in's from what is carried alone
 /// (mangos's `DestroyItemCount`).
-fn take_items(map: &mut Map, player: Guid, item: u32, mut count: u32, banked: bool) {
+pub(crate) fn take_items(map: &mut Map, player: Guid, item: u32, mut count: u32, banked: bool) {
     while count > 0 {
         let Some(p) = map.players.get(&player) else {
             return;

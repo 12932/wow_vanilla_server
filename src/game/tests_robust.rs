@@ -1397,6 +1397,8 @@ mod chaos {
         "help",
         "additem",
         "addquest",
+        "quest",
+        "bind",
         "learn",
         "unlearn",
         "character",
