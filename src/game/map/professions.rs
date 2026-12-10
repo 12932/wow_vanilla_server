@@ -884,6 +884,13 @@ fn opened(map: &mut Map, caster: Guid, object: Guid) {
         _ => {
             loot::open_object(map, caster, object);
             crate::game::map::scripts::object_used(map, caster, object);
+            // A quest object a key opens is used, for the quests that ask
+            // for its use (mangos's `SendLoot` at a goober:
+            // `CastedCreatureOrGO`): the Altar of Fire, by the Flawed
+            // Power Stone.
+            if kind == GO_GOOBER {
+                crate::game::map::quests::object_used(map, caster, object, true);
+            }
         }
     }
 }
