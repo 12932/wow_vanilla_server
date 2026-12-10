@@ -403,7 +403,10 @@ async fn a_spells_cost_goes_by_its_rank_then_its_modifiers_in_order() {
 /// Grik'nir the Cold's Frost Shock, a Burning Blade Cultist's Immolate, a
 /// Moonkin Oracle's Regrowth and a creature's Power Word: Shield. Made up
 /// beside them: the Fireball without the attribute, and a blow of a share
-/// of the weapon's damage that knocks back and burns, with it.
+/// of the weapon's damage that knocks back and burns, with it. With them,
+/// what a creature of class 1 strikes for at the levels the tests cast at
+/// and the spells' own, as `creature_classlevelstats` has it; none for the
+/// seventh level.
 const FIREBALL: u32 = 20_793;
 const FROST_SHOCK: u32 = 21_030;
 const IMMOLATE: u32 = 11_962;
@@ -417,6 +420,23 @@ fn by_level(d: &mut GameData) {
     use crate::game::map::auras::{
         AURA_MOD_DECREASE_SPEED, AURA_PERIODIC_DAMAGE, AURA_PERIODIC_HEAL, AURA_SCHOOL_ABSORB,
     };
+    for (level, melee_damage) in [
+        (3, 3.25816),
+        (4, 4.50155),
+        (5, 6.0127),
+        (10, 15.2392),
+        (13, 21.4254),
+        (20, 34.2057),
+        (60, 120.906),
+    ] {
+        d.class_level_stats.insert(
+            (1, level),
+            crate::game::data::ClassLevelStats {
+                melee_damage,
+                ..Default::default()
+            },
+        );
+    }
     let of_twenty = |id: u32, school: u32| {
         let mut s = bare(id, school);
         s.base_level = 20;
@@ -524,13 +544,15 @@ fn dealt_between(
     )
 }
 
-/// A spell made for creatures of any level (`SPELL_ATTR_LEVEL_DAMAGE_CALCULATION`)
-/// lands by its caster's own level, as mangos's `CalculateSpellEffectValue`
-/// has it: its points by a quarter of e to the level times (70 less the
-/// spell's level) over a thousand, truncated. A Scarlet Initiate's Fireball
-/// of 74 to 98 is 22 to 29 at its fourth level and 21 to 28 at its third,
-/// 5 times as much at the sixtieth; the same Fireball without the attribute,
-/// or of no level, is 74 to 98.
+/// A spell made for creatures of any level (vmangos's
+/// `SPELL_ATTR_SCALES_WITH_CREATURE_LEVEL`) lands by its caster's own
+/// level, as vmangos's `SpellCaster::CalculateSpellEffectValue` has it: its
+/// points by what a creature of class 1 strikes for at the caster's level
+/// over what one strikes for at the spell's, truncated. A Scarlet
+/// Initiate's Fireball of 74 to 98 is 9 to 12 at its fourth level (4.50155
+/// over 34.2057) and 7 to 9 at its third, 261 to 346 at the sixtieth; the
+/// same Fireball without the attribute, of no level, or cast at a level the
+/// table has no row for, is 74 to 98.
 #[tokio::test]
 async fn a_spell_that_goes_by_its_casters_level_lands_for_its_share() {
     let realm = fast_realm(by_level);
@@ -548,6 +570,8 @@ async fn a_spell_that_goes_by_its_casters_level_lands_for_its_share() {
                 dealt_between(m, sixtieth, FIREBALL, a),
             );
             let plain = dealt_between(m, fourth, PLAIN_FIREBALL, a);
+            let seventh = kit::dummy(m, a, 7, 5.0);
+            let rowless = dealt_between(m, seventh, FIREBALL, a);
             // Of no level: mangos leaves it be.
             let mut levelless = m.realm.data.spells.get(FIREBALL).cloned().unwrap();
             levelless.spell_level = 0;
@@ -559,24 +583,25 @@ async fn a_spell_that_goes_by_its_casters_level_lands_for_its_share() {
                 rolls.iter().copied().min().unwrap_or(0),
                 rolls.iter().copied().max().unwrap_or(0),
             );
-            (scaled, plain, levelless)
+            (scaled, plain, rowless, levelless)
         })
         .await
         .unwrap();
-    let (scaled, plain, levelless) = out;
+    let (scaled, plain, rowless, levelless) = out;
     assert_eq!(
         scaled,
-        ((22, 29), (21, 28), (371, 492)),
+        ((9, 12), (7, 9), (261, 346)),
         "at the fourth level, the third, the sixtieth"
     );
     assert_eq!(plain, (74, 98), "without the attribute");
+    assert_eq!(rowless, (74, 98), "at a level without a row");
     assert_eq!(levelless, (74, 98), "of no level");
 }
 
-/// The effects mangos leaves out keep their points: a slow (Frost Shock's
-/// half speed, whose damage beside it is scaled: 96 to 116 is 30 to 37 at
+/// The effects vmangos leaves out keep their points: a slow (Frost Shock's
+/// half speed, whose damage beside it is scaled: 96 to 116 is 16 to 20 at
 /// Grik'nir's fifth level), a share of the weapon's damage and a knock back
-/// (a third effect's 100 beside them is 32).
+/// (a third effect's 100 beside them is 17).
 #[tokio::test]
 async fn a_slow_a_weapons_share_and_a_knock_back_keep_their_points() {
     let realm = fast_realm(by_level);
@@ -595,20 +620,20 @@ async fn a_slow_a_weapons_share_and_a_knock_back_keep_their_points() {
         .await
         .unwrap();
     let (shock, slow, points) = out;
-    assert_eq!(shock, (30, 37), "the shock's damage");
+    assert_eq!(shock, (16, 20), "the shock's damage");
     assert_eq!(slow, Some(-50), "its slow");
     assert_eq!(
         points,
-        [150, 100, 32],
+        [150, 100, 17],
         "the weapon's share, the knock back, the burn"
     );
 }
 
 /// What lasts, heals and shields is scaled as what strikes: Immolate's 48
-/// and 14 every three seconds are 19 and 5 at a Burning Blade Cultist's
+/// and 14 every three seconds are 21 and 6 at a Burning Blade Cultist's
 /// tenth level, the tick dealt as the aura has it; Regrowth's 198 to 230
-/// and 30 every three seconds are 94 to 110 and 14 at a Moonkin Oracle's
-/// thirteenth; Power Word: Shield's 116 is 47 at the tenth.
+/// and 30 every three seconds are 124 to 144 and 18 at a Moonkin Oracle's
+/// thirteenth; Power Word: Shield's 116 is 51 at the tenth.
 #[tokio::test]
 async fn a_tick_a_heal_and_a_shield_go_by_their_casters_level() {
     let realm = fast_realm(by_level);
@@ -645,19 +670,19 @@ async fn a_tick_a_heal_and_a_shield_go_by_their_casters_level() {
         .await
         .unwrap();
     let (struck, burning, tick, healed, mending, shield) = out;
-    assert_eq!((struck, burning, tick), (19, Some(5), 5), "Immolate");
-    assert_eq!((healed, mending), ((94, 110), Some(14)), "Regrowth");
-    assert_eq!(shield, Some(47), "Power Word: Shield");
+    assert_eq!((struck, burning, tick), (21, Some(6), 6), "Immolate");
+    assert_eq!((healed, mending), ((124, 144), Some(18)), "Regrowth");
+    assert_eq!(shield, Some(51), "Power Word: Shield");
 }
 
 /// On the real data, the starting areas' casters, each casting what its own
 /// spell list has, at its own levels. A Scarlet Initiate's Fireball (20793;
 /// 74 to 98 unscaled, two of which killed any player of the fifth level)
-/// lands for 22 to 29 at the fourth level and 21 to 28 at the third; a
-/// Bristleback Shaman's Lightning Bolt (9532; 64 to 86) for 19 to 26 and 18
-/// to 24; Grik'nir the Cold's Frost Shock (21030; 96 to 116) for 30 to 37
-/// at the fifth, its slow a half as it was; Sarkoth's Poison (11918) ticks
-/// for 1, not 6.
+/// lands for 9 to 12 at the fourth level and 7 to 9 at the third; a
+/// Bristleback Shaman's Lightning Bolt (9532; 64 to 86) for 8 to 11 and 6
+/// to 8; Grik'nir the Cold's Frost Shock (21030; 96 to 116) for 16 to 20 at
+/// the fifth, its slow a half as it was; Sarkoth's Poison (11918), 6 every
+/// three seconds, comes to 0.79 at his fourth level and ticks for nothing.
 #[tokio::test]
 #[ignore = "extended"]
 async fn the_starting_areas_casters_land_by_their_own_levels() {
@@ -713,11 +738,11 @@ async fn the_starting_areas_casters_land_by_their_own_levels() {
     assert!(listed, "each its own spell");
     assert_eq!(
         landed,
-        [(22, 29), (21, 28), (19, 26), (18, 24), (30, 37)],
+        [(9, 12), (7, 9), (8, 11), (6, 8), (16, 20)],
         "the Initiate's, the Shaman's, Grik'nir's"
     );
     assert_eq!(slow, Some(-50), "Grik'nir's slow");
-    assert_eq!((poison, tick), (Some(1), 1), "Sarkoth's Poison");
+    assert_eq!((poison, tick), (Some(0), 0), "Sarkoth's Poison");
 }
 
 /// A dodged ability gives back 80% of what was paid for it, truncated

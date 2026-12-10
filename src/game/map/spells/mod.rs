@@ -646,19 +646,23 @@ pub fn points_with(s: &SpellTemplate, index: usize, level: u32, combo: u8) -> i3
     by_caster_level(s, index, own, points)
 }
 
-/// The points of a spell that scales with its caster's level
-/// (`SPELL_ATTR_LEVEL_DAMAGE_CALCULATION`), at `level`, the caster's own:
+/// The points of a spell that scales with its caster's level (vmangos's
+/// `SPELL_ATTR_SCALES_WITH_CREATURE_LEVEL`), at `level`, the caster's own:
 /// such a spell is one of a set level (nearly all the twentieth) handed to
 /// creatures of every level, a Scarlet Initiate of the third as a creature
-/// of the sixtieth, and its points are those of about the twenty-eighth: a
-/// quarter of them by e to the level times (70 less the spell's level)
-/// over a thousand, truncated, as mangos's `CalculateSpellEffectValue` has
-/// it. What it costs goes by the level too (`spell_cost`), and a player
-/// made to cast one is scaled as a creature is (the Six Demon Bag's
-/// Fireball and Frostbolt). A share of the weapon's damage, a knock back
-/// and a slow keep their points. Mangos scales after the spell modifiers
-/// of the caster's player; no spell a player learns or a pet has carries
-/// the attribute, so no modifier comes before it.
+/// of the sixtieth, and its points are a creature's of the spell's level.
+/// They go by what a creature of class 1 strikes for at the caster's level
+/// over what one strikes for at the spell's (`creature_classlevelstats`'
+/// melee damage), truncated, as vmangos's
+/// `SpellCaster::CalculateSpellEffectValue` has it: the class is 1
+/// whatever the caster's, and a player made to cast one is scaled as a
+/// creature is (the Six Demon Bag's Fireball and Frostbolt). What it costs
+/// goes by the level too (`spell_cost`). A share of the weapon's damage, a
+/// knock back and a slow keep their points, and so does any effect when
+/// the table has no row for either level (where vmangos would crash).
+/// vmangos scales after the spell modifiers of the caster's player; no
+/// spell a player learns or a pet has carries the attribute, so no
+/// modifier comes before it.
 fn by_caster_level(s: &SpellTemplate, index: usize, level: u32, points: i32) -> i32 {
     let e = &s.effects[index];
     if !s.attr(0, sd::ATTR_LEVEL_DAMAGE_CALCULATION)
@@ -668,8 +672,17 @@ fn by_caster_level(s: &SpellTemplate, index: usize, level: u32, points: i32) -> 
     {
         return points;
     }
-    let share = 0.25 * (level as f32 * (70.0 - s.spell_level as f32) / 1000.0).exp();
-    (points as f32 * share) as i32
+    let power = |level: u32| {
+        s.level_power
+            .as_deref()
+            .and_then(|table| table.get(level as usize))
+            .copied()
+            .filter(|power| *power > 0.0)
+    };
+    match (power(level), power(s.spell_level)) {
+        (Some(casters), Some(spells)) => (points as f32 * (casters / spells)) as i32,
+        _ => points,
+    }
 }
 
 /// The projectile a player's spell of the ranged slot shows (Aimed Shot,

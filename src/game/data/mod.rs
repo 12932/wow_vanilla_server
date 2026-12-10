@@ -612,6 +612,38 @@ impl GameData {
         Self::default()
     }
 
+    /// Every spell that scales with its caster's level is given the table
+    /// it scales by: class 1's melee damage at each level, the class
+    /// vmangos's `CalculateSpellEffectValue` reads whatever the caster's. A
+    /// spell's points are worked out with the spell alone at hand
+    /// (`spells::points_with`), so the table rides on the spell, one shared
+    /// by them all. Done as a realm takes its data, after whatever a test
+    /// has added to it.
+    pub fn link_level_power(&mut self) {
+        const WARRIOR: u8 = 1;
+        let Some(top) = self
+            .class_level_stats
+            .keys()
+            .filter(|(class, _)| *class == WARRIOR)
+            .map(|(_, level)| *level)
+            .max()
+        else {
+            return;
+        };
+        let table: std::sync::Arc<[f32]> = (0..=top)
+            .map(|level| {
+                self.class_level_stats
+                    .get(&(WARRIOR, level))
+                    .map_or(0.0, |s| s.melee_damage)
+            })
+            .collect();
+        for s in self.spells.spells.values_mut() {
+            if s.attr(0, spells::ATTR_LEVEL_DAMAGE_CALCULATION) {
+                s.level_power = Some(table.clone());
+            }
+        }
+    }
+
     /// The class spells a class's quests teach (the priest's racial spells'
     /// first ranks, a warrior's stances, Redemption's first rank) and the
     /// books that teach what no trainer has a rank of (Tranquilizing Shot,
