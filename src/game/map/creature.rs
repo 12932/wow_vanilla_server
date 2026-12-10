@@ -327,6 +327,10 @@ pub struct Creature {
     /// Who saw it otherwise than a stranger as its observers were last
     /// told (`map::views`).
     pub views_told: crate::game::map::views::Viewers,
+    /// Whether it is among the map's creatures to look at when it next
+    /// flushes values (`Map::values_touched`): something has had it to
+    /// change since the last flush. The map's alone to set.
+    pub values_touched: bool,
     pub evading: bool,
     /// Where the victim was when the chase last pathed.
     pub chase_target_at: Option<Vector3d>,
@@ -478,6 +482,7 @@ impl Creature {
             tap_told: None,
             tap_shown: None,
             views_told: Default::default(),
+            values_touched: false,
             evading: false,
             chase_target_at: None,
             aggro_check_at: crate::clock::now(),

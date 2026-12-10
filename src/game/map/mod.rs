@@ -554,6 +554,13 @@ pub struct Map {
     /// update's flush: every change to one goes through
     /// `Map::gameobject_mut`, or comes with `Map::add_gameobject`.
     touched_objects: Vec<usize>,
+    /// The creatures (their keys) that may have changed since the last
+    /// update's flush, each once (`Creature::values_touched`): every change
+    /// to one goes through `Map::creature_mut` or `Map::creature_at_mut`,
+    /// or comes with `Map::add_creature`. What the flush looks at, where it
+    /// looked at every creature on the map for its dirty flag: a continent
+    /// asleep paid for its tens of thousands every update.
+    pub(crate) values_touched: Vec<usize>,
     /// Players' corpses, and the bones they turn to (`bones`).
     pub corpses: AHashMap<Guid, death::Corpse>,
     /// The bones lying in `corpses`, and when each goes.
@@ -1437,6 +1444,7 @@ impl Map {
             gameobjects: Slab::new(),
             gameobject_by_guid: AHashMap::new(),
             touched_objects: Vec::new(),
+            values_touched: Vec::new(),
             clients: Default::default(),
             corpses: AHashMap::new(),
             bones: Vec::new(),
@@ -2559,15 +2567,27 @@ impl Map {
             self.key
         );
         drop(z);
-        // Every creature, for its dirty flag: each observer's own view of
-        // its tap, marks, owner-only fields and Empathy (`views`).
+        // The creatures had to change since the last flush, for their
+        // dirty flags: each observer's own view of its tap, marks,
+        // owner-only fields and Empathy (`views`). In key order, as a look
+        // through every one goes; and through every one after a group's
+        // roster changed, when whose kill a creature is may have changed
+        // with nothing done to it.
         let z = crate::zone!("values: creatures");
         let regrouped = std::mem::take(&mut self.taps_stale);
-        for (_, c) in self.creatures.iter_mut() {
+        let mut touched = std::mem::take(&mut self.values_touched);
+        debug_assert!(
+            self.creatures.iter().all(|(_, c)| c.values_touched
+                || (!c.fields.is_dirty() && c.tapped_by == c.tap_told)),
+            "{}: a creature changed, but not through Map::creature_mut",
+            self.key
+        );
+        let mut flush = |c: &mut Creature| {
+            c.values_touched = false;
             let tap_changed =
                 c.tapped_by != c.tap_told || (regrouped && tap::regrouped(realm, c));
             if !c.fields.is_dirty() && !tap_changed {
-                continue;
+                return;
             }
             if c.observers.is_empty() {
                 c.views_told = views::Viewers::of_creature(c);
@@ -2584,7 +2604,24 @@ impl Map {
             }
             c.tap_told = c.tapped_by;
             c.fields.clear_dirty();
+        };
+        z.value(touched.len() as u64);
+        if regrouped {
+            for (_, c) in self.creatures.iter_mut() {
+                flush(c);
+            }
+        } else {
+            // A key twice: its creature gone since, and another under it.
+            touched.sort_unstable();
+            touched.dedup();
+            for &k in &touched {
+                if let Some(c) = self.creatures.get_mut(k) {
+                    flush(c);
+                }
+            }
         }
+        touched.clear();
+        self.values_touched = touched;
         drop(z);
         // The blocks told alike, in packets shared among their observers;
         // the rest of them into batches, before those are framed.
@@ -2674,7 +2711,28 @@ impl Map {
 
     pub fn creature_mut(&mut self, guid: Guid) -> Option<&mut Creature> {
         let k = *self.creature_by_guid.get(&guid)?;
-        self.creatures.get_mut(k)
+        self.creature_at_mut(k)
+    }
+
+    /// The creature under `key` of `Map::creatures`, to change: noted for
+    /// the next flush of values (`values_touched`), which looks only at
+    /// those had this way. Nothing else may change a creature's fields or
+    /// its tap.
+    pub fn creature_at_mut(&mut self, key: usize) -> Option<&mut Creature> {
+        self.touch_creature(key);
+        self.creatures.get_mut(key)
+    }
+
+    /// [`Map::creature_at_mut`]'s note alone, for one that takes the
+    /// creature from `Map::creatures` itself, to hold it beside another of
+    /// the map's parts (its navmesh).
+    pub fn touch_creature(&mut self, key: usize) {
+        if let Some(c) = self.creatures.get_mut(key)
+            && !c.values_touched
+        {
+            c.values_touched = true;
+            self.values_touched.push(key);
+        }
     }
 
     /// The navmesh, where the tiles under `at` are in (or aren't in the
@@ -3023,7 +3081,11 @@ impl Map {
             let entry = c.entry;
             self.record(|| record::Ev::Summon { g: guid, by, entry });
         }
+        // New, its fields are to be told (or, unseen, settled) at the
+        // next flush.
+        c.values_touched = true;
         let key = self.creatures.insert(c);
+        self.values_touched.push(key);
         self.creature_by_guid.insert(guid, key);
         self.grid.insert(guid, cell);
         self.visibility_dirty.insert(guid);
@@ -3043,7 +3105,8 @@ impl Map {
             self.own_counters.insert((true, n));
         }
         if g.kind == objects::GO_TRAP {
-            self.objects.trap_objects.insert(guid);
+            self.objects
+                .trap_added(guid, grid::cell_of(at.x, at.y));
         }
         let key = self.gameobjects.insert(g);
         self.touched_objects.push(key);
@@ -3064,8 +3127,11 @@ impl Map {
         if let Some(n) = Self::own_counter_of(guid) {
             self.own_counters.remove(&(true, n));
         }
-        self.objects.trap_objects.remove(&guid);
         let mut g = self.gameobjects.try_remove(key)?;
+        if g.kind == objects::GO_TRAP {
+            self.objects
+                .trap_removed(guid, grid::cell_of(g.position.x, g.position.y));
+        }
         // A script's lock goes with it: one back again starts as its
         // template has it.
         self.objects.lock_overrides.remove(&guid);

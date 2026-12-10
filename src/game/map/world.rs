@@ -232,7 +232,7 @@ fn step_creature(map: &mut Map, key: usize, now: Instant, rng: &mut impl rand::R
                 .is_some_and(|r| !r.repeat && c.waypoint >= r.points.len())
     });
     if route_ends {
-        if let Some(c) = map.creatures.get_mut(key) {
+        if let Some(c) = map.creature_at_mut(key) {
             c.movement_type = crate::game::map::creature::MOVEMENT_IDLE;
             c.motion = Motion::Idle { until: None };
             if let Some(s) = c.scripted.as_deref_mut() {
@@ -243,6 +243,7 @@ fn step_creature(map: &mut Map, key: usize, now: Instant, rng: &mut impl rand::R
     }
     let mut arrived = None;
     let spline_id = map.next_spline_id;
+    map.touch_creature(key);
     let Some(c) = map.creatures.get_mut(key) else {
         return;
     };

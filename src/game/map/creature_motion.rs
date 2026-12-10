@@ -369,7 +369,7 @@ pub fn idle_step(map: &mut Map, key: usize) -> bool {
     }
     let path = plan(map, key, g, kind, hab);
     let Some(path) = path.filter(|p| p.len() >= 2) else {
-        if let Some(c) = map.creatures.get_mut(key) {
+        if let Some(c) = map.creature_at_mut(key) {
             c.motion = Motion::Idle {
                 until: Some(now + Duration::from_secs(5)),
             };
@@ -390,7 +390,7 @@ pub fn idle_step(map: &mut Map, key: usize) -> bool {
     };
     let spline_id = map.next_spline_id;
     map.next_spline_id = map.next_spline_id.wrapping_add(1);
-    let Some(c) = map.creatures.get_mut(key) else {
+    let Some(c) = map.creature_at_mut(key) else {
         return true;
     };
     let frame = c.walk_at(path, run, hab.fly, None, now, spline_id);
