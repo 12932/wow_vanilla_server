@@ -2685,4 +2685,37 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
      - **Not done**: the walk still takes an object for a creature of the same number where a creature has no
        spawn; no other quest of its list is caught by it that I know of.
 
+124. **What the server refuses without a word, recorded** (2026-12-10; `feat/trace`, for peon's `run triage`: a
+     defect note asked why bots' hellos and accepts went unanswered, and only the server knows). A hello, a quest
+     taken or turned in, a trainer's or a vendor's list asked of an NPC the player may not deal with now, and a
+     quest object used out of reach, are dropped with no packet, as mangos drops them. A bot sees silence and
+     cannot tell a yard too far from an NPC fighting or one hostile. `[record] refusals` names a file (none by
+     default: nothing is written and a dropped request costs one relaxed load more); with it, each such request
+     is a line of JSON: `{"t":12.3,"player":"Name","what":"hello","entry":3139,"spawn":7,"why":"out_of_reach",
+     "yards":7.1,"reach":5.8}` (`game::refusals`).
+     - **`t`** is the world's seconds since the record began; the log's `refusals: a line each to <file>` line is
+       written then, so a reader sets it on real time as it does the stats' (`stats: a line a second to`).
+     - **`why`** is the first check of `npc::npc_check` that fails, in its order (it is `npc_entry`, which every
+       service already goes through, giving its reason; `npc_entry` is its `ok()`, so no service changes):
+       `not_there`, `npc_dead`, `not_its_service`, `player_dead`, `player_held` (in flight, stunned, feared,
+       charmed), `hostile`, `unfriendly`, `npc_fighting`, `npc_charmed`, `not_selectable`, `not_a_hunter`,
+       `out_of_reach` (with `yards`, the player's distance, and `reach`, five yards past both bodies). An object:
+       `player_dead` or `out_of_reach` (`reach` the interaction radius; the distance is to where the object
+       stands, its model's box not taken off).
+     - **Where it is asked**: only where a request is dropped, after the check it was dropped by has failed, so
+       an answered request costs nothing and a status query (asked of every NPC in sight) writes nothing.
+       `quests::hello` (`hello`), `quests::accept` of a quest the giver starts (`accept`), `complete_quest`,
+       `offer_reward` and `choose_reward` (`turn_in`), `npc::hello` (`gossip`), `trainer_list` and `trainer_buy`
+       (`trainer`), the vendor's list, buy, sale, buyback and repair (`vendor`: a buy and a sale do answer, with
+       one reason whatever it was), `objects::use_goober` (`use`). A chest is opened by a spell, whose failure
+       the client is told. Not hooked: gossip options chosen, bankers, auctioneers, flight masters, battlemasters,
+       petitions, stable masters.
+     - **A restart setting, off the map's thread**: the file is made at start-up and written by a thread of its
+       own through a channel; a line is formatted on the map's thread only when a request was dropped. It is not
+       the fight record (decision 105): no map need be named, and it is every map's.
+     - Test: `tests_p5_player_npc::a_request_dropped_without_a_word_is_recorded_with_why` (a trainer ten yards
+       off, dead, fighting: three lines with their reasons, the distance and reach on the first alone; one that
+       answers writes nothing).
+     - **Not done**: a creature's evade is in the fight record already (`evade`), and is not repeated here.
+
 ## Left for later, and why

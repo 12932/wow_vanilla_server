@@ -522,6 +522,7 @@ The fight record ([TESTING.md](TESTING.md#the-fight-record)): a map copy's every
 | `maps` | The maps recorded from their start, by id (each copy of one, a file each): `[30]` is Alterac Valley. A copy started after a reload takes the new list; one running is left as it is. | `[]` |  | live |  |
 | `every_ms` | Milliseconds between the samples of every unit's place and state (a unit's line only once it changed, or a second on). | `100` | 20 to 60000, clamped | live |  |
 | `dir` | Where the records go: `map<id>-<copy>-<time>.jsonl`, or the name `.record on <name>` gives. A Windows path as `[world] data_dir`'s: in single quotes, or with forward slashes. | `"record"` |  | live |  |
+| `refusals` | A file for what the server refuses a player without a word, a line of JSON each with why: a hello, a quest taken or turned in, a vendor's or a trainer's list asked of an NPC the player may not deal with now (out of reach and by how much, dead, fighting, hostile), a quest object used out of reach. The client is told nothing; a load test's triage reads this (`peon run triage`). None, with no name. Nothing to do with the fight record's maps: every map's, from the server's start. Decision 124 in [DECISIONS.md](DECISIONS.md). | `""` |  | restart |  |
 
 
 ## What is configurable, and what is not

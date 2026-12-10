@@ -13,6 +13,7 @@ use crate::game::map::Map;
 use crate::game::map::combat::dist;
 use crate::game::map::creature::Walk;
 use crate::game::map::{quests, vendor};
+use crate::game::refusals::Why;
 use crate::game::registry::Team;
 
 pub const NPC_FLAG_GOSSIP: u32 = 0x1;
@@ -56,31 +57,47 @@ pub const INTERACTION_YARDS: f32 = 5.0;
 /// Whether `player` is near enough `npc` to use it (Thistle Tea's
 /// `NpcReach`): five yards past both their bounding radii.
 pub fn within_reach(map: &Map, player: Guid, npc: Guid) -> bool {
+    reach(map, player, npc).is_some_and(|(yards, reach)| yards <= reach)
+}
+
+/// How far `player` stands from `npc`, and how near they must be to use
+/// it ([`within_reach`]).
+pub fn reach(map: &Map, player: Guid, npc: Guid) -> Option<(f32, f32)> {
     let radius = |g: Guid| {
         map.unit_fields(g)
             .map_or(0.0, |f| f.get_f32(UNIT_FIELD_BOUNDINGRADIUS).max(0.0))
     };
-    let (Some(p), Some(at)) = (map.players.get(&player), map.position_of(npc)) else {
-        return false;
-    };
-    dist(p.position(), at) <= INTERACTION_YARDS + radius(player) + radius(npc)
+    let (p, at) = (map.players.get(&player)?, map.position_of(npc)?);
+    Some((
+        dist(p.position(), at),
+        INTERACTION_YARDS + radius(player) + radius(npc),
+    ))
 }
 
 /// The creature `npc`, if `player` may talk to it and it has `flag`: its
 /// entry.
 pub fn npc_entry(map: &Map, player: Guid, npc: Guid, flag: u32) -> Option<u32> {
-    let p = map.players.get(&player)?;
-    let c = map.creature(npc)?;
+    npc_check(map, player, npc, flag).ok()
+}
+
+/// [`npc_entry`], or why not: what a request dropped without a word is
+/// recorded with (`[record] refusals`).
+pub fn npc_check(map: &Map, player: Guid, npc: Guid, flag: u32) -> Result<u32, Why> {
+    let p = map.players.get(&player).ok_or(Why::NotThere)?;
+    let c = map.creature(npc).ok_or(Why::NotThere)?;
     let flags = c.fields.get_u32(UNIT_NPC_FLAGS);
-    if !c.alive() || (flag != 0 && flags & flag == 0) {
-        return None;
+    if !c.alive() {
+        return Err(Why::NpcDead);
+    }
+    if flag != 0 && flags & flag == 0 {
+        return Err(Why::NotItsService);
     }
     // The dead talk to spirit healers and guides alone; no one in flight
     // or out of their own control, nor to a creature hostile to them
     // (vmangos's `GetNPCIfCanInteractWith`, Thistle Tea's service checks).
     let spirit = flags & (NPC_FLAG_SPIRITHEALER | NPC_FLAG_SPIRITGUIDE) != 0;
     if p.death != crate::game::map::death::Death::Alive && !spirit {
-        return None;
+        return Err(Why::PlayerDead);
     }
     use crate::game::map::auras::{
         AURA_MOD_CHARM, AURA_MOD_CONFUSE, AURA_MOD_FEAR, AURA_MOD_POSSESS, AURA_MOD_STUN,
@@ -94,8 +111,11 @@ pub fn npc_entry(map: &Map, player: Guid, npc: Guid, flag: u32) -> Option<u32> {
     ]
     .iter()
     .any(|a| p.auras.has(*a));
-    if p.flight.is_some() || held || crate::game::map::combat::hostile(map, npc, player) {
-        return None;
+    if p.flight.is_some() || held {
+        return Err(Why::PlayerHeld);
+    }
+    if crate::game::map::combat::hostile(map, npc, player) {
+        return Err(Why::Hostile);
     }
     // Nor to one unfriendly or worse, either way: a standing of Unfriendly
     // with its faction (mangos's `CanInteract`, both reactions above
@@ -105,28 +125,31 @@ pub fn npc_entry(map: &Map, player: Guid, npc: Guid, flag: u32) -> Option<u32> {
             .is_some_and(|r| r <= crate::game::data::misc::RANK_UNFRIENDLY)
     };
     if unfriendly(npc, player) || unfriendly(player, npc) {
-        return None;
+        return Err(Why::Unfriendly);
     }
     // Not one fighting, nor one charmed (mangos's `CanInteractNow`); a
     // stable master serves hunters alone (`GetNPCIfCanInteractWith`).
     let fighting = map
         .combat(npc)
         .is_some_and(|f| f.attacking && !f.victim.is_zero());
-    if fighting || !c.fields.get_guid(UNIT_FIELD_CHARMEDBY).is_zero() {
-        return None;
+    if fighting {
+        return Err(Why::NpcFighting);
+    }
+    if !c.fields.get_guid(UNIT_FIELD_CHARMEDBY).is_zero() {
+        return Err(Why::NpcCharmed);
     }
     // Nor one that can't be selected (mangos's `CanInteract`,
     // `UNIT_FLAG_UNINTERACTIBLE`).
     if c.fields.get_u32(UNIT_FIELD_FLAGS) & UNIT_FLAG_NOT_SELECTABLE != 0 {
-        return None;
+        return Err(Why::NotSelectable);
     }
     if flag == crate::game::map::pets::NPC_FLAG_STABLEMASTER && p.row.class != 3 {
-        return None;
+        return Err(Why::NotAHunter);
     }
     if !within_reach(map, player, npc) {
-        return None;
+        return Err(Why::OutOfReach);
     }
-    Some(c.entry)
+    Ok(c.entry)
 }
 
 fn send(map: &Map, player: Guid, m: &impl ServerMessage) {
@@ -158,6 +181,7 @@ pub fn hello(map: &mut Map, player: Guid, npc: Guid) {
         return;
     }
     let Some(entry) = npc_entry(map, player, npc, 0) else {
+        crate::game::refusals::npc(map, player, npc, 0, "gossip");
         return;
     };
     crate::game::map::creature_motion::talk_pause(map, npc);
@@ -695,6 +719,7 @@ const EXALTED: u32 = 7;
 /// `CMSG_TRAINER_LIST`.
 pub fn trainer_list(map: &mut Map, player: Guid, npc: Guid) {
     let Some(entry) = npc_entry(map, player, npc, NPC_FLAG_TRAINER) else {
+        crate::game::refusals::npc(map, player, npc, NPC_FLAG_TRAINER, "trainer");
         return;
     };
     let data = map.realm.data.clone();
@@ -754,6 +779,7 @@ pub fn trainer_list(map: &mut Map, player: Guid, npc: Guid) {
 /// `CMSG_TRAINER_BUY_SPELL`.
 pub fn trainer_buy(map: &mut Map, player: Guid, npc: Guid, spell: u32) {
     let Some(entry) = npc_entry(map, player, npc, NPC_FLAG_TRAINER) else {
+        crate::game::refusals::npc(map, player, npc, NPC_FLAG_TRAINER, "trainer");
         return;
     };
     let data = map.realm.data.clone();

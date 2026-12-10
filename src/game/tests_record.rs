@@ -46,6 +46,7 @@ fn realm(dir: &Path, maps: Vec<u32>) -> Arc<Realm> {
         maps,
         every_ms: 50,
         dir: dir.to_path_buf(),
+        ..Default::default()
     };
     let (store, startup) = Store::open(":memory:").expect("an in-memory store");
     Realm::new(cfg, store, startup, data, None)
@@ -294,6 +295,7 @@ async fn a_recorded_height_over_the_ground_is_the_bakes() {
         maps: vec![30],
         every_ms: 50,
         dir: d.clone(),
+        ..Default::default()
     };
     let (store, startup) = Store::open(":memory:").expect("an in-memory store");
     let realm = Realm::new(cfg, store, startup, crate::game::tests_p3_combat::data(), None);

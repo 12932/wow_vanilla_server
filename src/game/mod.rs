@@ -22,6 +22,7 @@ pub mod jaina;
 pub mod map;
 pub mod memory_guard;
 pub mod omen;
+pub mod refusals;
 pub mod registry;
 pub mod respawns;
 pub mod session;
@@ -1994,6 +1995,7 @@ pub async fn run(users: crate::auth::UserCache, listener: TcpListener) -> u8 {
         tokio::spawn(plot_realm(realm.clone()));
     }
     stats::start(&realm);
+    refusals::start(&cfg.record.refusals);
     memory_guard::start(&realm);
     map::batch::start_cpu();
     info!("wow_vanilla_server {}", crate::VERSION);

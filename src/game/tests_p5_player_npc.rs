@@ -517,6 +517,61 @@ async fn a_trainer_lists_only_alive_and_within_reach() {
     assert!(listed(&mut a, t).await, "free again");
 }
 
+/// What a trainer is asked and gives no answer to is recorded with why
+/// (`[record] refusals`): out of reach, with how far off and how near it
+/// had to be; dead; fighting. What it answers is not.
+#[tokio::test]
+async fn a_request_dropped_without_a_word_is_recorded_with_why() {
+    let kept = crate::game::refusals::keep();
+    let (_realm, mut a, ga, map) = setup_with(services_world(), Class::Warrior).await;
+    let t = on(&map, move |m| {
+        let t = spawn(m, ga, TRAINER, 20, 2.0);
+        let f = &mut m.creature_mut(t).unwrap().fields;
+        f.set_u32(UNIT_NPC_FLAGS, npc::NPC_FLAG_TRAINER);
+        t
+    })
+    .await;
+    a.sees(t).await;
+    assert!(listed(&mut a, t).await, "near and alive");
+    assert!(kept.lock().is_empty(), "answered: nothing to record");
+    on(&map, move |m| place(m, ga, t, 10.0)).await;
+    assert!(!listed(&mut a, t).await, "ten yards off");
+    on(&map, move |m| {
+        place(m, ga, t, 2.0);
+        let later = m.now + Duration::from_secs(60);
+        m.creature_mut(t).unwrap().life = Life::Dead {
+            corpse_until: later,
+            respawn_at: later,
+        };
+    })
+    .await;
+    assert!(!listed(&mut a, t).await, "dead");
+    on(&map, move |m| {
+        m.creature_mut(t).unwrap().life = Life::Alive;
+        let c = m.combat_mut(t).unwrap();
+        c.attacking = true;
+        c.victim = ga;
+    })
+    .await;
+    assert!(!listed(&mut a, t).await, "fighting");
+    let lines: Vec<serde_json::Value> = kept
+        .lock()
+        .iter()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let whys: Vec<&str> = lines.iter().map(|l| l["why"].as_str().unwrap()).collect();
+    assert_eq!(whys, ["out_of_reach", "npc_dead", "npc_fighting"]);
+    let far = &lines[0];
+    assert_eq!(far["what"], "trainer");
+    assert_eq!(far["entry"], TRAINER);
+    assert_eq!(far["spawn"], crate::game::guid::counter(t));
+    assert!(far["player"].as_str().is_some_and(|n| !n.is_empty()));
+    let (yards, reach) = (far["yards"].as_f64().unwrap(), far["reach"].as_f64().unwrap());
+    assert!((yards - 10.0).abs() < 0.2, "{yards} yards off");
+    assert!((5.0..8.0).contains(&reach) && yards > reach, "reach {reach}");
+    assert!(lines[1].get("yards").is_none(), "no distance where it wasn't the distance");
+}
+
 /// A flight master of a faction (72) its players may be honored with, at
 /// the first of three nodes in a line; each hop's fare twenty-five.
 const FLIGHT_MASTER: u32 = 3754;

@@ -59,9 +59,15 @@ pub struct Stock {
 }
 
 /// The vendor creature `npc`, if `player` may use it now (the services'
-/// shared checks).
+/// shared checks). One it may not is recorded with why (`[record]
+/// refusals`): a list or a repair is dropped without a word, and a buy's
+/// or a sale's answer says one thing whatever the reason.
 fn vendor_entry(map: &Map, player: Guid, npc: Guid, flag: u32) -> Option<u32> {
-    crate::game::map::npc::npc_entry(map, player, npc, flag)
+    let entry = crate::game::map::npc::npc_entry(map, player, npc, flag);
+    if entry.is_none() {
+        crate::game::refusals::npc(map, player, npc, flag, "vendor");
+    }
+    entry
 }
 
 /// The price of `count` of an item, from its template's price for its buy

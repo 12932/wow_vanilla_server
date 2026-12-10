@@ -1211,10 +1211,11 @@ pub fn use_goober(map: &mut Map, player: Guid, object: Guid) -> bool {
     if t.kind != GO_GOOBER {
         return false;
     }
-    if !in_reach(map, player, object)
-        || !requirement_met(map, object)
-        || !prepare_use(map, player, object)
-    {
+    if !in_reach(map, player, object) {
+        crate::game::refusals::object(map, player, object, "use");
+        return true;
+    }
+    if !requirement_met(map, object) || !prepare_use(map, player, object) {
         return true;
     }
     dismount_on_use(map, player, object);
