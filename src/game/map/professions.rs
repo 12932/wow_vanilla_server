@@ -1625,10 +1625,16 @@ pub fn respawn_nodes(map: &mut Map) {
     if due.is_empty() {
         return;
     }
-    map.loot_state.respawns.retain(|(t, _)| *t > now);
     let data = map.realm.data.clone();
     use crate::game::map::pools::{self, Member};
     for spawn in due {
+        // Each is off the list as its own turn comes: two of a pool due in
+        // one update, the second is still on its way back while the first
+        // is picked for (taken off with it, the pool put the second out
+        // for the first and another for the second: one over its limit).
+        map.loot_state
+            .respawns
+            .retain(|(t, s)| *t > now || *s != spawn);
         crate::game::instances::object_back(&map.realm, map.key, spawn);
         // A pooled node's pool picks again: it may come back as another.
         let Some(back) = pools::came_back(map, Member::Object(spawn)) else {
