@@ -71,6 +71,8 @@ mod tests_body;
 #[cfg(test)]
 mod tests_booty;
 #[cfg(test)]
+mod tests_bound_area;
+#[cfg(test)]
 mod tests_bosses;
 #[cfg(test)]
 mod tests_bughunt_items;

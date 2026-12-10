@@ -99,6 +99,13 @@ pub struct PlayerMisc {
     /// Vanished: no one detects the player's stealth until then
     /// (`spells::stealth::sees`).
     pub undetectable_until: Option<Instant>,
+    /// Their zone and area were last asked while a tile under them was
+    /// being read (`world::update_zone`): asked again as tiles come in
+    /// (`tiles::landed`).
+    pub zone_waits: bool,
+    /// A bind made where a tile was being read, by whom: kept, and told
+    /// with its area once the tile is in (`npc::bind_home`).
+    pub bind_waits: Option<Guid>,
 }
 
 /// A summons: to the summoner's side.

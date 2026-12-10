@@ -497,10 +497,18 @@ pub fn update_zone(map: &mut Map, guid: Guid) {
     let Some(pos) = map.players.get(&guid).map(|p| p.position()) else {
         return;
     };
-    let Some((zone, area)) = zone_and_area(map, pos) else {
+    let found = zone_and_area(map, pos);
+    // Asked while a tile under them is being read (the first to arrive
+    // where no one has been), the answer is none, or the terrain's for the
+    // navmesh's: it is asked again as the tile comes in (`tiles::landed`).
+    // Before, they kept the zone and area they came with until they next
+    // crossed a cell.
+    let waits = crate::game::map::tiles::loading_at(map, pos);
+    let Some(p) = map.players.get_mut(&guid) else {
         return;
     };
-    let Some(p) = map.players.get_mut(&guid) else {
+    p.misc.zone_waits = waits;
+    let Some((zone, area)) = found else {
         return;
     };
     let new_zone = zone != 0 && zone != p.zone;

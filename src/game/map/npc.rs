@@ -999,30 +999,85 @@ pub fn bind(map: &mut Map, player: Guid, npc: Guid) {
 /// A player bound where they stand, to the area they stand in, by
 /// `binder`: an innkeeper's Bind (Thistle Tea's `HomeBind.complete`), told
 /// whose it was; or a Bind they cast themselves.
+///
+/// The area is asked of where they stand, now: the player's own is as of
+/// the cell they last crossed into or their arrival, and was none of the
+/// place's if its tile was being read then. While the tile under them is
+/// being read no one knows the area: the home is kept at once, with the
+/// area as far as it is known, and the client is told once the tile is in
+/// ([`bind_waited`]), with the area there. Before, one sent to an inn no
+/// one had been near (peon's travel drill, by `.go`) was bound to the area
+/// they had come from.
 pub fn bind_home(map: &mut Map, player: Guid, binder: Guid) {
     let key = map.key;
+    let Some(pos) = map.players.get(&player).map(|p| p.position()) else {
+        return;
+    };
+    let here = crate::game::map::world::zone_and_area(map, pos).map(|(_, area)| area);
+    let waits = crate::game::map::tiles::loading_at(map, pos);
     let Some(p) = map.players.get_mut(&player) else {
         return;
     };
-    let pos = p.position();
-    let area = if p.area != 0 { p.area } else { p.zone };
-    p.row.state.bind = Some(crate::game::store::Bind {
+    let area = here.unwrap_or(if p.area != 0 { p.area } else { p.zone });
+    let bind = crate::game::store::Bind {
         map: key.map,
         zone: area,
         x: pos.x,
         y: pos.y,
         z: pos.z,
-    });
+    };
+    p.row.state.bind = Some(bind);
+    if waits {
+        p.misc.bind_waits = Some(binder);
+        return;
+    }
+    p.misc.bind_waits = None;
+    tell_bound(p, binder, bind);
+}
+
+/// A bind that waited for its area ([`bind_home`]) is told: the tile
+/// under it in, with the area there; or as they leave the map before it
+/// is (`leaving`), with the area as far as it was known.
+pub fn bind_waited(map: &mut Map, player: Guid, leaving: bool) {
+    let waited = map
+        .players
+        .get(&player)
+        .and_then(|p| p.misc.bind_waits.zip(p.row.state.bind));
+    let Some((binder, mut bind)) = waited else {
+        return;
+    };
+    let at = Vector3d {
+        x: bind.x,
+        y: bind.y,
+        z: bind.z,
+    };
+    let here = crate::game::map::world::zone_and_area(map, at).map(|(_, area)| area);
+    if !leaving && crate::game::map::tiles::loading_at(map, at) {
+        return;
+    }
+    bind.zone = here.unwrap_or(bind.zone);
+    let Some(p) = map.players.get_mut(&player) else {
+        return;
+    };
+    p.misc.bind_waits = None;
+    p.row.state.bind = Some(bind);
+    tell_bound(p, binder, bind);
+}
+
+/// The client told of its home, and who bound it there if not itself.
+fn tell_bound(p: &crate::game::map::player::Player, binder: Guid, bind: crate::game::store::Bind) {
+    let area = Area::try_from(bind.zone).unwrap_or_default();
     p.outbound.send(&SMSG_BINDPOINTUPDATE {
-        position: pos,
-        map: crate::game::map::movement::map_enum(key.map),
-        area: Area::try_from(area).unwrap_or_default(),
+        position: Vector3d {
+            x: bind.x,
+            y: bind.y,
+            z: bind.z,
+        },
+        map: crate::game::map::movement::map_enum(bind.map),
+        area,
     });
-    if binder != player {
-        p.outbound.send(&SMSG_PLAYERBOUND {
-            guid: binder,
-            area: Area::try_from(area).unwrap_or_default(),
-        });
+    if binder != p.guid {
+        p.outbound.send(&SMSG_PLAYERBOUND { guid: binder, area });
     }
 }
 

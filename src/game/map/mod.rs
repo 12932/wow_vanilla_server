@@ -1893,6 +1893,9 @@ impl Map {
             guid,
             wow_world_messages::vanilla::SMSG_TRADE_STATUS_TradeStatus::TargetLogout,
         );
+        // A bind waiting for its area is told as it stands: the tile it
+        // waits for comes in to this map, not where they go.
+        npc::bind_waited(self, guid, true);
         self.let_go(guid);
         let mut p = self.players.remove(&guid)?;
         self.grid.remove(guid, p.cell);

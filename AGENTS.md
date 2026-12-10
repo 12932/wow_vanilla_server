@@ -84,7 +84,9 @@ There is no world tick.
   ready (`PreparedCell`: linked within, collision built) off the map's thread, ahead of the players, and let go once
   idle (`[world] tile_unload_secs`), freed off it too; until a tile lands, queries answer as if there were no navmesh.
   Tests read them at once (`RealmConfig::tiles_in_background` off). A path is put on the ground by rustigator's
-  `put_on_ground`, with wvs's constants. Zones and areas come from it, and with them the free-for-all flag of an arena.
+  `put_on_ground`, with wvs's constants. Zones and areas come from it, and with them the free-for-all flag of an arena;
+  a player's, asked while their tile is being read, are asked again as it lands (`tiles::landed`), and a bind made
+  there is told its area then. Reading anything that depends on a place at an arrival, think of the tile not in yet.
 - **The data setup** (`src/setup/`, also the `wvs-setup` binary; `src/server.rs` starts both): asks where the
   player's WoW client is and checks it (`discover.rs`), works out what of the navmesh and terrain is left to build (`plan.rs`, with the
   estimates in `maps.rs`) and builds it through a `Builder`: rustigator's, or `Fake` in the tests. The questions and

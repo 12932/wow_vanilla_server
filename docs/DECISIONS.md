@@ -2718,4 +2718,50 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        answers writes nothing).
      - **Not done**: a creature's evade is in the fight record already (`evade`), and is not repeated here.
 
+125. **A bind is to the area where they stand, and waits for its tile** (2026-12-10; `fix/bound-area`, from peon's
+     travel drill: of forty bots sent to Innkeeper Keldamyr in Dolanaar by `.go`, the first one or two were told
+     `SMSG_PLAYERBOUND` with the area they had come from, 9 Northshire Valley or 188 Shadowglen, not 186; a
+     guide's "bound here" then fails).
+     - **The cause**: a player's zone and area are worked out as they arrive (a login, a teleport's or a
+       worldport's acknowledgement) and as they cross into a 50-yard cell, not otherwise
+       (`world::update_zone`). A map's tiles are read off its thread, and a place whose tile is being read
+       answers as one with none: no zone, no area. The first to arrive where no one had been asked then, got
+       nothing, and kept what they came with until they next crossed a cell; standing by an innkeeper, they
+       did not. The bind read the player's area.
+     - **The zone and area are asked again as the tile comes in**: `update_zone` notes that a tile under the
+       player was being read (the navmesh's or the terrain's: `tiles::loading_at`), and the update that takes
+       tiles in asks again for those who wait (`tiles::landed`). So the first to arrive is in the place's zone
+       and area within the tile's read and an update, standing still.
+     - **A bind asks where they stand**, now (`world::zone_and_area`), and falls back on the player's area
+       only where nothing says (a map with no tiles). This also mends a bind after a walk within a cell into
+       another area, which was to the area left.
+     - **A bind where the tile is being read waits to be told**: the home is kept at once (where they stand,
+       with the area as far as it is known), and `SMSG_BINDPOINTUPDATE` and `SMSG_PLAYERBOUND` are sent once
+       the tile is in, with the area there (`npc::bind_waited`). One who leaves the map first is told as they
+       go, with the area as it was known. The map still never waits on the disk; the alternative, reading the
+       tile at once for a bind, would (a city's navmesh tile's collision alone is up to 70 ms to build:
+       `nav.rs`).
+     - **The other readers of a player's zone and area**, each stale for the first to arrive until they
+       crossed a cell, and right now once the tile is in: the area explored and its experience; the auras of
+       places (`spell_areas`); the zone's channels and world states; the PvP flag a zone enforces and an
+       arena's free-for-all; a capital's rest (an inn's goes by its trigger and where they stand, and was
+       never stale); the zone a death's graveyard is picked by (its area is asked of where they lie); the
+       conditions of an area or zone; `/who`, the friend list and the party's member stats. All of them read
+       what `update_zone` leaves; none needed a change of its own.
+     - **Not changed**: while the tile is being read (its read and up to one update), those readers still see
+       the place they came from; a death then is sent to that zone's graveyard. Between cell crossings a
+       player's area is still the one they crossed into: an area smaller than a cell can be walked through
+       unexplored. A creature's or an object's zone and area (the area condition) are asked as it is shown to
+       a player and as it crosses a cell; asked while its tile was being read, they stay unknown until the
+       next of those.
+     - Tests: `tests_bound_area`, on made-up terrain tiles read off the map's thread, the readers held
+       (`tiles::hold_readers`) so the test says when a tile comes in:
+       `a_bind_where_the_tile_is_being_read_waits_for_it_and_is_to_the_area_there` (before: told at once,
+       Northshire Valley), `a_bind_on_another_map_whose_tile_is_being_read_is_to_the_area_there`,
+       `a_bind_still_waiting_is_told_as_they_leave_the_map`,
+       `the_first_to_arrive_is_in_the_area_there_once_its_tile_is_in` (a login and a teleport: the zone, the
+       area, the area explored), `a_bind_is_to_the_area_where_they_stand_within_a_cell`; extended, on the real
+       world with its tiles read off the map's thread, the drill itself:
+       `the_first_sent_to_dolanaars_innkeeper_is_bound_to_dolanaar` (before: bound to 9).
+
 ## Left for later, and why
