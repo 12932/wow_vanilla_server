@@ -19,6 +19,7 @@ use crate::game::conn::Order;
 use crate::game::data::spells::{self as sd, SpellTemplate};
 use crate::game::fields::*;
 use crate::game::map::Map;
+use crate::game::map::aura_index;
 
 pub const AURA_BIND_SIGHT: u32 = 1;
 pub const AURA_MOD_POSSESS: u32 = 2;
@@ -823,9 +824,11 @@ pub fn auras_mut(map: &mut Map, g: Guid) -> Option<&mut Auras> {
     if map.players.contains_key(&g) {
         return map.players.get_mut(&g).map(|p| &mut p.auras);
     }
-    // Every aura a creature gets comes by here (see `Map::with_auras`).
-    if map.creature_by_guid.contains_key(&g) {
-        map.with_auras.insert(g);
+    // Every aura a creature gets, and every change to one, comes by here
+    // (see `Map::aura_index`).
+    if let Some(c) = map.creature(g) {
+        let had = !c.auras.is_empty();
+        map.aura_index.touch(g, had);
     }
     map.creature_mut(g).map(|c| &mut c.auras)
 }
@@ -3214,56 +3217,90 @@ fn power_costs(map: &mut Map, target: Guid) {
 /// Expire auras, and tick the periodic ones.
 pub fn update(map: &mut Map) {
     let now = map.now;
-    let mut units: Vec<Guid> = map
+    let players: Vec<Guid> = map
         .players
         .values()
         .filter(|p| !p.auras.is_empty())
         .map(|p| p.guid)
         .collect();
-    units.extend(map.with_auras_where(|c| !c.auras.is_empty(), |_, c| c.guid));
+    // Of the creatures, those with an aura due, by the map's clock of
+    // them: a continent's thousands that stand under an aura with nothing
+    // due aren't looked at.
+    let due = aura_index::due(map, now);
     let z = crate::zone!("units with auras");
-    z.value(units.len() as u64);
-    for g in units {
-        let Some(a) = auras(map, g) else {
-            continue;
-        };
-        let expired = a
-            .holders
-            .iter()
-            .any(|h| h.expires.is_some_and(|t| t <= now));
-        let ticks = due_ticks(a, now);
-        // Nothing ticks or ends, so nothing changes before the crowd
-        // control's look, and that would find nothing due either.
-        if ticks.is_empty() && !expired && !crate::game::map::spells::heartbeat::any_due(a, now) {
-            continue;
-        }
-        // Crowd control that breaks now breaks before its ticks due now
-        // (Thistle Tea's `Aura.Heartbeat` runs first).
-        let z = crate::zone!("auras: heartbeat");
-        crate::game::map::spells::heartbeat::update(map, g);
-        drop(z);
-        let ticks: Vec<(Holder, Aura)> = match auras(map, g) {
-            Some(a) => ticks
-                .into_iter()
-                .filter(|(h, x)| {
-                    a.holders
-                        .iter()
-                        .any(|x| x.spell == h.spell && x.caster == h.caster && x.item == h.item)
-                        && crate::game::map::pets::pulses(map, g, x.next_tick)
-                })
-                .collect(),
-            None => Vec::new(),
-        };
-        // One tick an update, each on its aura's own cadence: an update
-        // late by more than an interval leaves the next tick due at once,
-        // for the next update (mangos's `Aura::Update`).
-        let z = crate::zone!("auras: ticks");
-        run_ticks(map, g, ticks, now);
-        drop(z);
-        if expired {
-            let _z = crate::zone!("auras: expired");
-            remove_where(map, g, |h| h.expires.is_some_and(|t| t <= now));
-        }
+    z.value((players.len() + due.len()) as u64);
+    let mut walk = aura_index::Walk::begin(map, due);
+    for g in players {
+        turn(map, g, now);
+    }
+    while let Some(g) = walk.next(map, now) {
+        turn(map, g, now);
+    }
+    walk.end(map, now);
+}
+
+/// Whether anything of `a` is due by `now`: an aura to end, a tick, crowd
+/// control to break or roll.
+pub(crate) fn any_due(a: &Auras, now: Instant) -> bool {
+    a.holders
+        .iter()
+        .any(|h| h.expires.is_some_and(|t| t <= now))
+        || a.effects()
+            .any(|(_, x)| x.next_tick.is_some_and(|t| t <= now))
+        || crate::game::map::spells::heartbeat::any_due(a, now)
+}
+
+/// When the first of `a` is due: [`any_due`] from then on, and not before
+/// (`Map::aura_index`'s clock goes by it).
+pub(crate) fn first_due(a: &Auras) -> Option<Instant> {
+    let ends = a.holders.iter().filter_map(|h| h.expires).min();
+    let ticks = a.effects().filter_map(|(_, x)| x.next_tick).min();
+    let breaks = crate::game::map::spells::heartbeat::first_due(a);
+    [ends, ticks, breaks].into_iter().flatten().min()
+}
+
+/// `g`'s turn in the update: what of its auras is due by `now` breaks,
+/// ticks and ends. Nothing due, nothing done.
+fn turn(map: &mut Map, g: Guid, now: Instant) {
+    let Some(a) = auras(map, g) else {
+        return;
+    };
+    // Nothing ticks or ends, so nothing changes before the crowd
+    // control's look, and that would find nothing due either.
+    if !any_due(a, now) {
+        return;
+    }
+    let expired = a
+        .holders
+        .iter()
+        .any(|h| h.expires.is_some_and(|t| t <= now));
+    let ticks = due_ticks(a, now);
+    // Crowd control that breaks now breaks before its ticks due now
+    // (Thistle Tea's `Aura.Heartbeat` runs first).
+    let z = crate::zone!("auras: heartbeat");
+    crate::game::map::spells::heartbeat::update(map, g);
+    drop(z);
+    let ticks: Vec<(Holder, Aura)> = match auras(map, g) {
+        Some(a) => ticks
+            .into_iter()
+            .filter(|(h, x)| {
+                a.holders
+                    .iter()
+                    .any(|x| x.spell == h.spell && x.caster == h.caster && x.item == h.item)
+                    && crate::game::map::pets::pulses(map, g, x.next_tick)
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    // One tick an update, each on its aura's own cadence: an update
+    // late by more than an interval leaves the next tick due at once,
+    // for the next update (mangos's `Aura::Update`).
+    let z = crate::zone!("auras: ticks");
+    run_ticks(map, g, ticks, now);
+    drop(z);
+    if expired {
+        let _z = crate::zone!("auras: expired");
+        remove_where(map, g, |h| h.expires.is_some_and(|t| t <= now));
     }
 }
 

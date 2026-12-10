@@ -342,11 +342,9 @@ fn stand_down(map: &mut Map, player: Guid) {
     for g in &side {
         crate::game::map::spells::remove_dynamic_of(map, *g);
     }
-    let others: Vec<Guid> = map
-        .with_auras
-        .iter()
-        .chain(map.players.keys())
-        .copied()
+    let others: Vec<Guid> = crate::game::map::aura_index::with_auras(map)
+        .into_iter()
+        .chain(map.players.keys().copied())
         .filter(|g| !side.contains(g))
         .collect();
     for g in others {

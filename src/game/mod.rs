@@ -48,6 +48,8 @@ mod tests_arena;
 #[cfg(test)]
 mod tests_arrow_travel;
 #[cfg(test)]
+mod tests_aura_index;
+#[cfg(test)]
 mod tests_av_floors;
 #[cfg(test)]
 mod tests_av_tele;

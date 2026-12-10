@@ -8,6 +8,7 @@ pub mod ai;
 pub mod arena;
 pub mod assistance;
 pub mod auction;
+pub mod aura_index;
 pub mod auras;
 pub mod bank;
 pub mod batch;
@@ -662,10 +663,6 @@ pub struct Map {
     /// Scripted map events under way.
     pub map_events: map_events::Events,
     pub spells: spells::MapSpells,
-    /// Which of the rarer states a creature here may be in (a charge, a
-    /// flight, a call for help, a cast, a pet), so the update can skip its
-    /// looks for them.
-    pub rare: creature_combat::RareStates,
     /// Creatures that may be awake: seen by a player, or in a fight
     /// (attacking, attacked, evading, or down in a feign death). Every
     /// creature that is, and some that were: a player coming to know one
@@ -674,12 +671,24 @@ pub struct Map {
     /// for what only an awake creature could be go through it
     /// ([`Map::awake_where`]), not every creature.
     pub awake: Awake,
-    /// Creatures that may have auras: every creature that has, and some
-    /// that had. An aura is only ever added through `auras::auras_mut`,
-    /// which adds its creature, as `Map::add_creature` adds one that
-    /// arrives with auras; `Map::with_auras_where` lets go of those
-    /// without.
-    pub with_auras: ahash::AHashSet<Guid>,
+    /// What is kept of the creatures' auras for the looks at them: who
+    /// has any, when each one's first is due, and who holds what the
+    /// single-target auras, the area auras' refresh and the boss mechanics
+    /// look for ([`aura_index`]). A creature's auras are only ever changed
+    /// through `auras::auras_mut`, which notes its creature there, as
+    /// `Map::add_creature` notes one that arrives.
+    pub aura_index: aura_index::AuraIndex,
+    /// Creatures that may be pets (controlled: a pet, a guardian, a totem,
+    /// one charmed): every creature that is, and some that were. What
+    /// makes a creature one adds it (`pets::charmed`), as
+    /// `Map::add_creature` adds one that arrives as one;
+    /// `Map::pets_where` lets go of those that aren't.
+    pub pets: ahash::AHashSet<Guid>,
+    /// Creatures that may be charging: every creature that is, and some
+    /// that were. `charge::start` adds its creature, as `Map::add_creature`
+    /// adds one that arrives charging; `Map::charging_where` lets go of
+    /// those that aren't.
+    pub charging: ahash::AHashSet<Guid>,
     /// Creatures that may be casting: every creature that is, and some
     /// that were. Every cast begins at `Map::caster_mut`, which adds its
     /// creature, as `Map::add_creature` adds one that arrives casting;
@@ -1477,9 +1486,10 @@ impl Map {
             pools: AHashMap::new(),
             map_events: Default::default(),
             spells: Default::default(),
-            rare: Default::default(),
             awake: Awake::default(),
-            with_auras: ahash::AHashSet::new(),
+            aura_index: Default::default(),
+            pets: ahash::AHashSet::new(),
+            charging: ahash::AHashSet::new(),
             casting: ahash::AHashSet::new(),
             fleeing: ahash::AHashSet::new(),
             calling: ahash::AHashSet::new(),
@@ -2744,25 +2754,49 @@ impl Map {
         found
     }
 
-    /// [`Map::awake_where`] for the creatures with auras (`with_auras`):
-    /// `pred` takes only creatures with auras.
-    pub fn with_auras_where<T: PartialEq + std::fmt::Debug>(
+    /// [`Map::awake_where`] for the pets (`pets`): `pred` takes only
+    /// creatures that are one.
+    pub fn pets_where<T: PartialEq + std::fmt::Debug>(
         &mut self,
         pred: impl Fn(&Creature) -> bool,
         out: impl Fn(usize, &Creature) -> T,
     ) -> Vec<T> {
         let found = members_where(
-            &mut self.with_auras,
+            &mut self.pets,
             &self.creatures,
             &self.creature_by_guid,
-            |c| !c.auras.is_empty(),
+            |c| c.pet.is_some(),
             &pred,
             &out,
         );
         debug_assert_eq!(
             found,
             every_creature_where(&self.creatures, &pred, &out),
-            "{}: a creature has auras but isn't in Map::with_auras",
+            "{}: a creature is a pet but isn't in Map::pets",
+            self.key
+        );
+        found
+    }
+
+    /// [`Map::awake_where`] for the creatures charging (`charging`): `pred`
+    /// takes only creatures on a charge.
+    pub fn charging_where<T: PartialEq + std::fmt::Debug>(
+        &mut self,
+        pred: impl Fn(&Creature) -> bool,
+        out: impl Fn(usize, &Creature) -> T,
+    ) -> Vec<T> {
+        let found = members_where(
+            &mut self.charging,
+            &self.creatures,
+            &self.creature_by_guid,
+            |c| c.engagement.charge.is_some(),
+            &pred,
+            &out,
+        );
+        debug_assert_eq!(
+            found,
+            every_creature_where(&self.creatures, &pred, &out),
+            "{}: a creature charges but isn't in Map::charging",
             self.key
         );
         found
@@ -2952,14 +2986,19 @@ impl Map {
         {
             self.ai_spawned.push(guid);
         }
-        self.rare.note(&c);
         // Under its new key (a member before under another, it may be woken
         // later by `insert`, which would add nothing).
         if awake(&c) || self.awake.contains(&guid) {
             self.awake.arrive(guid);
         }
-        if !c.auras.is_empty() {
-            self.with_auras.insert(guid);
+        // Whatever auras it comes with, and whatever was kept of one that
+        // went under its GUID: looked at afresh. It stood in no walk.
+        self.aura_index.touch(guid, false);
+        if c.pet.is_some() {
+            self.pets.insert(guid);
+        }
+        if c.engagement.charge.is_some() {
+            self.charging.insert(guid);
         }
         if c.caster.casting.is_some() {
             self.casting.insert(guid);

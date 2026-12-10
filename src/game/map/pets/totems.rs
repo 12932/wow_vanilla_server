@@ -480,16 +480,11 @@ pub fn summon_guardian(
     }
     // A player's cast replaces their guardians of its kind (Thistle Tea's
     // `Guardians.prepare`); a creature's add up, to sixteen.
-    let same: Vec<Guid> = map
-        .creatures
-        .iter()
-        .filter(|(_, c)| {
-            c.owner == Some(owner)
-                && c.entry == entry
-                && c.pet.as_deref().is_some_and(|p| p.kind == Kind::Guardian)
-        })
-        .map(|(_, c)| c.guid)
-        .collect();
+    let same: Vec<Guid> = super::pets_where(map, |c| {
+        c.owner == Some(owner)
+            && c.entry == entry
+            && c.pet.as_deref().is_some_and(|p| p.kind == Kind::Guardian)
+    });
     if guid::is_player(owner) {
         if replace {
             for g in same {

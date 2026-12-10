@@ -70,7 +70,7 @@ pub struct Engagement {
     /// Since when its victim has been out of reach.
     pub unreachable_since: Option<Instant>,
     /// Set it only with the creature noted (`Map::note_fleeing`); so
-    /// with `charge` and `assist`.
+    /// with `assist` (`Map::calling`) and `charge` (`Map::charging`).
     pub flee: Option<Flee>,
     pub regen_at: Option<Instant>,
     /// When fear or confusion next moves it.
@@ -362,29 +362,6 @@ impl Short {
 
     pub fn is_empty(&self) -> bool {
         self.set.is_empty()
-    }
-}
-
-/// Which of the rarer states some creature of the map may be in: a
-/// charge, being a pet (a cast, a flight and a call for help on its way
-/// have each a set of their own: `Map::casting`, `Map::fleeing`,
-/// `Map::calling`). The update looks at every creature for
-/// one only while one may be in it, and the look clears it when it finds
-/// none. So whatever puts a creature in one notes it here first
-/// (`Map::add_creature` notes what a creature arrives with); debug builds
-/// check that a look skipped would have found nothing.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct RareStates {
-    pub charge: bool,
-    pub pet: bool,
-}
-
-impl RareStates {
-    /// The states `c` is in, noted.
-    pub fn note(&mut self, c: &crate::game::map::creature::Creature) {
-        let e = &c.engagement;
-        self.charge |= e.charge.is_some();
-        self.pet |= c.pet.is_some();
     }
 }
 

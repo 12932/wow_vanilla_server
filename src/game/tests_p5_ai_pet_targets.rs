@@ -20,6 +20,10 @@ use crate::game::tests_pets::{self, WOLF, place};
 
 /// A stun that damage breaks: Sap's kind.
 const SAP: u32 = 9970;
+/// Auras on a creature's detection range: 15 yards less (Mind Soothe's
+/// kind), 10 more.
+const SOOTHE: u32 = 9971;
+const KEEN: u32 = 9972;
 
 fn data() -> GameData {
     let mut d = tests_pets::data();
@@ -30,6 +34,13 @@ fn data() -> GameData {
     s.duration_index = 4;
     s.aura_interrupt_flags = crate::game::map::auras::INTERRUPT_DAMAGE;
     d.spells.spells.insert(SAP, s);
+    for (id, name) in [(SOOTHE, "Soothe"), (KEEN, "Keen")] {
+        let mut e = tests_pets::effect(6, 0, 6);
+        e.aura = crate::game::map::auras::AURA_MOD_DETECT_RANGE;
+        d.spells
+            .spells
+            .insert(id, tests_pets::spell(id, name, [e, none, none]));
+    }
     d
 }
 
@@ -399,4 +410,149 @@ async fn a_pets_autocast_buffs_wait_for_their_time() {
     assert_eq!(steps[4], [(STACKING, 2)], "stacked");
     assert_eq!(steps[5], [(STACKING, 2), (AREA, 1)]);
     assert_eq!(steps[6], [(STACKING, 2), (AREA, 1)], "not again");
+}
+
+/// A guardian looks for a foe of its own accord, as far as its level lets
+/// it notice one: a boar of level 1 notices a wolf of its level from 20
+/// yards, and one ten levels over it from 10. Its look takes the units no
+/// further off than the furthest it notices anyone from (45 yards:
+/// `notice_range`) and asks the rest of each; one beyond that, in the
+/// cells around it still, it never asked anything of before either.
+#[tokio::test]
+async fn a_guardian_takes_on_the_foe_it_notices_and_none_further_off() {
+    let (_realm, _h, gh, map, pet, far) = tamed_with(data()).await;
+    let (picks, look) = map
+        .query(move |m| {
+            for g in [gh, pet, far] {
+                combat::leave_combat(m, g);
+            }
+            sturdy(m, &[far]);
+            let at = m.players[&gh].position();
+            let guardian = crate::game::map::pets::testing::spawn(
+                m,
+                gh,
+                tests_pets::BOAR,
+                pets::Kind::Guardian,
+                1,
+                at,
+                0.0,
+            );
+            // Whom the guardian fights after its next update, the wolf
+            // `yards` from it at `level`.
+            let at_yards = |m: &mut Map, yards: f32, level: u32| {
+                combat::stop_attack(m, guardian);
+                for g in [guardian, far] {
+                    combat::leave_combat(m, g);
+                }
+                ai::halt(m, guardian);
+                let from = m.creature(guardian).unwrap().position;
+                if let Some(c) = m.creature_mut(far) {
+                    c.fields.set_u32(UNIT_FIELD_LEVEL, level);
+                }
+                let spot = Vector3d {
+                    x: from.x + yards,
+                    ..from
+                };
+                crate::game::map::scripts::place(m, far, spot, 0.0);
+                think(m, 1);
+                victim(m, guardian)
+            };
+            let look = pets::ai::notice_range(m, guardian);
+            let picks = [
+                at_yards(m, 30.0, 1),
+                at_yards(m, 60.0, 1),
+                at_yards(m, 15.0, 1),
+                at_yards(m, 15.0, 11),
+                at_yards(m, 8.0, 11),
+            ];
+            (picks, look)
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        look, 45.0,
+        "its 20 yards, and the 25 for those far below it"
+    );
+    assert_eq!(
+        picks,
+        [None, None, Some(far), None, Some(far)],
+        "within its look and past its notice; past its look; noticed; ten levels over it, past its \
+         notice; and within it"
+    );
+}
+
+/// No creature notices anyone from further than `notice_range` has an
+/// aggressive pet look, whatever their levels and its detect-range auras,
+/// a player, a player's pet and a creature alike: so the look that leaves
+/// out the units further off than that leaves out no one it would have
+/// taken. And it is no wider than it must be: the range is the notice of
+/// one 25 levels below.
+#[tokio::test]
+async fn no_one_is_noticed_from_further_than_an_aggressive_pet_looks() {
+    let (_realm, _h, gh, map, pet, far) = tamed_with(data()).await;
+    map.query(move |m| {
+        let at = m.players[&gh].position();
+        let guardian = crate::game::map::pets::testing::spawn(
+            m,
+            gh,
+            tests_pets::BOAR,
+            pets::Kind::Guardian,
+            1,
+            at,
+            0.0,
+        );
+        let level = |m: &mut Map, g: Guid, level: u32| {
+            if let Some(c) = m.creature_mut(g) {
+                c.fields.set_u32(UNIT_FIELD_LEVEL, level);
+            }
+        };
+        for (aura, yards, widest) in [
+            (None, 0, 45.0),
+            (Some(SOOTHE), -15, 45.0),
+            (Some(KEEN), 10, 55.0),
+        ] {
+            if let Some(id) = aura {
+                let t = m.realm.data.spells.get(id).cloned().unwrap();
+                crate::game::map::auras::apply_spell(
+                    m,
+                    guardian,
+                    guardian,
+                    &t,
+                    &[(0, yards)],
+                    Default::default(),
+                )
+                .unwrap();
+            }
+            // The boar, which notices from 20 yards, and the wolf, whose
+            // template has no range: each the one that looks at the other.
+            for (looks, other) in [(guardian, far), (far, guardian)] {
+                for own in 1..=63 {
+                    level(m, looks, own);
+                    let most = pets::ai::notice_range(m, looks);
+                    for theirs in 1..=63 {
+                        level(m, other, theirs);
+                        for t in [other, gh, pet] {
+                            let notices = ai::attack_distance(m, looks, t);
+                            assert!(
+                                notices <= most,
+                                "level {own} notices {t} of level {theirs} from {notices}, and \
+                                 looks {most} (aura {aura:?})"
+                            );
+                        }
+                    }
+                }
+            }
+            level(m, guardian, 63);
+            level(m, far, 1);
+            assert_eq!(pets::ai::notice_range(m, guardian), widest, "{aura:?}");
+            // Soothed, it notices from nearer than it looks.
+            let notices = widest + yards.min(0) as f32;
+            assert_eq!(ai::attack_distance(m, guardian, far), notices, "{aura:?}");
+            if let Some(id) = aura {
+                crate::game::map::auras::remove_spell(m, guardian, id, None);
+            }
+        }
+    })
+    .await
+    .unwrap();
 }

@@ -381,12 +381,44 @@ pub fn pet_of(map: &Map, owner: Guid) -> Option<Guid> {
             .or(p.owned.pet)
             .filter(|g| map.creature(*g).is_some());
     }
-    map.creatures
+    pets_where(map, |c| {
+        c.owner == Some(owner) && c.pet.as_ref().is_some_and(|s| s.kind.controlled())
+    })
+    .first()
+    .copied()
+}
+
+/// The pets `pred` takes (it takes only creatures that are one), in key
+/// order, as a look through every creature finds them: from those the map
+/// keeps (`Map::pets`), not every creature of a continent. A reading: it
+/// lets go of none.
+pub(crate) fn pets_where(
+    map: &Map,
+    pred: impl Fn(&crate::game::map::creature::Creature) -> bool,
+) -> Vec<Guid> {
+    let mut found: Vec<(usize, Guid)> = map
+        .pets
         .iter()
-        .find(|(_, c)| {
-            c.owner == Some(owner) && c.pet.as_ref().is_some_and(|s| s.kind.controlled())
+        .filter_map(|g| {
+            let k = *map.creature_by_guid.get(g)?;
+            Some((k, map.creatures.get(k)?))
         })
-        .map(|(_, c)| c.guid)
+        .filter(|(_, c)| c.pet.is_some() && pred(c))
+        .map(|(k, c)| (k, c.guid))
+        .collect();
+    found.sort_unstable_by_key(|(k, _)| *k);
+    let found: Vec<Guid> = found.into_iter().map(|(_, g)| g).collect();
+    debug_assert_eq!(
+        found,
+        map.creatures
+            .iter()
+            .filter(|(_, c)| pred(c))
+            .map(|(_, c)| c.guid)
+            .collect::<Vec<_>>(),
+        "{}: a creature is a pet but isn't in Map::pets",
+        map.key
+    );
+    found
 }
 
 /// Who controls `unit`, if anyone.
@@ -724,12 +756,14 @@ pub fn refresh_area_auras(map: &mut Map) {
         })
     };
     type Source = (Guid, Guid, u32, Vec<(usize, i32)>, Option<Instant>);
-    let sources: Vec<Source> = map
-        .creatures
-        .iter()
-        .filter(|(_, c)| c.alive() && !c.auras.is_empty())
-        .filter_map(|(_, c)| Some((c, c.owner?)))
-        .flat_map(|(c, _)| {
+    // The owned creatures holding an area aura of their own, as the map
+    // keeps them: no other has a pet's aura to give.
+    let holders =
+        crate::game::map::aura_index::area_sources(map, |c| c.alive() && c.owner.is_some());
+    let sources: Vec<Source> = holders
+        .into_iter()
+        .filter_map(|g| map.creature(g))
+        .flat_map(|c| {
             c.auras
                 .holders
                 .iter()
@@ -1140,7 +1174,9 @@ pub fn charmed(map: &mut Map, master: Guid, unit: Guid, possess: bool) {
         )
     });
     let data = map.realm.data.clone();
-    map.rare.pet = true;
+    if map.creature_by_guid.contains_key(&unit) {
+        map.pets.insert(unit);
+    }
     let Some(c) = map.creature_mut(unit) else {
         return;
     };
@@ -1390,21 +1426,9 @@ pub fn move_possessed(
 /// Run what every player controls.
 pub fn update(map: &mut Map) {
     let now = map.now;
-    let mut controlled: Vec<Guid> = Vec::new();
-    if map.rare.pet {
-        controlled = map
-            .creatures
-            .iter()
-            .filter(|(_, c)| c.pet.is_some())
-            .map(|(_, c)| c.guid)
-            .collect();
-        map.rare.pet = !controlled.is_empty();
-    } else {
-        debug_assert!(
-            map.creatures.iter().all(|(_, c)| c.pet.is_none()),
-            "a pet unnoted (RareStates)"
-        );
-    }
+    // The pets, as the map keeps them (`Map::pets`): one pet out no longer
+    // has every creature of a continent looked at each update.
+    let controlled = map.pets_where(|c| c.pet.is_some(), |_, c| c.guid);
     for g in controlled {
         ai::step(map, g, now);
     }

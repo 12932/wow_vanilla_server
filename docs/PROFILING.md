@@ -83,7 +83,8 @@ rate (20 a second, unless a map falls behind). Pick a set in the frame list at t
     - `values`: `values: players`, `values: game objects`, `values: creatures` (every creature, for its dirty flag).
     - `creatures' combat`: `regeneration`, `leashes` (with `leashes swept` in it, every ten seconds while a
       clock is shared), `watching for enemies`, `assistance`.
-    - `auras`: `units with auras`, its value the number of units looked at.
+    - `auras`: `units with auras`, its value the number of units looked at (the players with auras, and the
+      creatures with an aura due).
     - `creatures`: `creatures' turns`, one zone for all their turns, its value how many took one.
     - `visibility`: `objects refreshed`, its value how many.
   - `navmesh tile` and `terrain tile`: a tile read from disk the first time it is needed, wherever that is (an

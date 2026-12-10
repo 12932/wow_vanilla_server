@@ -175,7 +175,9 @@ pub fn start(map: &mut Map, caster: Guid, target: Guid, attack: bool) {
         }
         return;
     }
-    map.rare.charge = true;
+    if map.creature_by_guid.contains_key(&caster) {
+        map.charging.insert(caster);
+    }
     let Some(c) = map.creature_mut(caster) else {
         return;
     };
@@ -259,22 +261,8 @@ pub fn update(map: &mut Map) {
             finish(map, g, !taken && alive);
         }
     }
-    if !map.rare.charge {
-        debug_assert!(
-            map.creatures
-                .iter()
-                .all(|(_, c)| c.engagement.charge.is_none()),
-            "a creature charges unnoted (RareStates)"
-        );
-        return;
-    }
-    let creatures: Vec<Guid> = map
-        .creatures
-        .iter()
-        .filter(|(_, c)| c.engagement.charge.is_some())
-        .map(|(_, c)| c.guid)
-        .collect();
-    map.rare.charge = !creatures.is_empty();
+    // The creatures on a charge, as the map keeps them (`Map::charging`).
+    let creatures = map.charging_where(|c| c.engagement.charge.is_some(), |_, c| c.guid);
     for g in creatures {
         step(map, g);
     }

@@ -284,16 +284,25 @@ pub fn update(map: &mut Map) {
     separation_anxiety(map);
 }
 
+/// Whether `a` has a Separation Anxiety (what `Map::aura_index` keeps of a
+/// creature for [`separation_anxiety`]).
+pub fn separation_anxious(a: &auras::Auras) -> bool {
+    a.holders
+        .iter()
+        .any(|h| SEPARATION_ANXIETY.iter().any(|(s, _)| *s == h.spell))
+}
+
 /// Every five seconds, an add too far from the boss whose aura it bears
 /// grows stronger.
 fn separation_anxiety(map: &mut Map) {
     let now = map.now;
     let data = map.realm.data.clone();
-    // Only a creature with auras can bear it.
-    let bearers = map.with_auras_where(|c| c.alive() && !c.auras.is_empty(), |k, _| k);
+    // Those that bear it, as the map keeps them: not every creature with
+    // auras, a continent's thousands, for an aura two encounters have.
+    let bearers = crate::game::map::aura_index::anxious(map, |c| c.alive());
     let holders: Vec<(Guid, u32, Guid, u32)> = bearers
         .into_iter()
-        .filter_map(|k| map.creatures.get(k))
+        .filter_map(|g| map.creature(g))
         .flat_map(|c| {
             c.auras.holders.iter().filter_map(move |h| {
                 SEPARATION_ANXIETY

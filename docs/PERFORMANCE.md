@@ -95,7 +95,8 @@ and after that commit.
 3. **Fields say whether they changed** (`fields.rs`, `update.rs`): a flag beside the dirty mask, so the update's
    question to every object needn't read the mask on the heap; a clean mask isn't cleared again, and `values_block`
    says nothing for fields with nothing changed (a player's every item, every update). Idle 0.185 to 0.165 cores.
-4. **Rare states skip their looks** (`RareStates`, `Map::rare`): a charge, a flight, a dungeon-wide pulse (withdrawn
+4. **Rare states skip their looks** (then `RareStates`, `Map::rare`; since replaced by a set a state: `Map::charging`,
+   `Map::fleeing`, `Map::calling`, `Map::pets`): a charge, a flight, a dungeon-wide pulse (withdrawn
    in 9), a call for help on its way. The update looks at every creature for one only while one may be in it; what
    puts a creature in one notes it (`add_creature` notes what a creature arrives with), and a look that finds none
    clears it. Whom creatures threaten is looked for only while some player is in a fight. Idle 0.165 to 0.124.
@@ -139,11 +140,13 @@ object is left dirty, and the two field flags against the fields. The suite runs
 on this branch merged with master (see below).
 
 **For whoever changes this code.** Putting a creature in a fight (`attacking`, `attackers`, `evading`, a feign death)
-goes through `Map::combat_mut` or calls `Map::note_fighting`. Starting a charge, a flight or a call for help sets
-`map.rare.charge`, `.flee` or `.assist` first. A cast goes through `Map::caster_mut`, an aura through
-`auras::auras_mut`, a game object's change through `Map::gameobject_mut`; making a creature a pet sets
-`map.rare.pet`; and a creature's observers are added only by `visibility::introduce`. A debug build names the note
-missing, and the map, at the first update that would have gone wrong.
+goes through `Map::combat_mut` or calls `Map::note_fighting`. Starting a flight calls
+`Map::note_fleeing` first and a call for help adds the caller to `Map::calling`; starting a charge adds the creature to `Map::charging`. A cast goes through
+`Map::caster_mut`, an aura (one put on, and any change to one) through `auras::auras_mut`, a game object's change
+through `Map::gameobject_mut`; making a creature a pet adds it to `Map::pets`; and a creature's observers are added
+only by `visibility::introduce`. A debug build names the note missing, and the map, at the first update that would
+have gone wrong. (The charge's and the pet's sets, and the aura index that `auras_mut` keeps, came later: "Auras,
+pets and charges by what is due", below.)
 
 ## After
 
@@ -2310,3 +2313,105 @@ never regenerate (`the_real_continents_at_rest_have_next_to_nothing_waiting`, in
   creatures, on a map with players in it.
 - **The debug checks** cost the tests a look through every creature for each shortcut, as before:
   `update_despawns` four where it was three.
+## Auras, pets and charges by what is due (2026-12-10)
+
+peon's starting-zone run: 40 players in Deathknell at 25 times the speed, a continent otherwise asleep. At that
+speed an update has 2 ms of wall (1 ms at 50), and the stats file's times are the sped-up clock's (wall is a 25th).
+On master's binary the aura update took 261 µs of wall an update on Eastern Kingdoms, and 257 on a Kalimdor with no
+one on it; pets 176, spells 35, the boss mechanics 4.5. None of it was work: each was a walk through the map.
+
+### What the walks were
+
+- **`auras::update`** asked every creature with auras whether anything was due, twenty times a second: 1,558 on
+  Eastern Kingdoms as it spawns and 2,812 on Kalimdor (their addons' auras), of which 281 and 247 have an aura that
+  ends and 103 and 203 one that ticks.
+- **`pets::update`** looked at every creature for the pets while one was out (`RareStates::pet`), as
+  `charge::update` did while one charged; `pets::pet_of` for a creature's pet, `wild::guardians_of` and a totem's
+  guardian count looked at every creature each call.
+- **The party and pet auras' refresh** (`spells::update` and `pets::update`, twice a second each) looked at every
+  creature for those holding an area aura of their own.
+- **Separation Anxiety** (the boss mechanics, each second) and the **single-target auras** (at every death, and at
+  each such cast) went through every creature with auras.
+- **An aggressive pet's look for a foe** (`pets::ai::acquire_any`; a guardian is always one) went through every
+  object of the nine 50-yard cells around it each update, and asked each unit's side and template before its
+  distance. Eastern Kingdoms has five that look so from its first update, the Imp Minions of its demon trainers
+  (Deathknell's among them, with the 40 players in its cells): 72 µs of every update, by a timer put in for the
+  measurement, where the pets' walk through the map itself was under 20.
+
+### What changed
+
+`Map::aura_index` (`map/aura_index.rs`) keeps, of each creature's auras: whether it has any, when the first of them
+is due (an end, a tick, crowd control's break or roll: `auras::first_due`) in a queue by that time, whether it is
+under a single-target aura, whether it holds an area aura of its own, whether it is under Separation Anxiety. Every
+change to a creature's auras already went through `auras::auras_mut`; that now notes the creature as touched, as
+`Map::add_creature` notes one arriving, and a touched creature is read again before the index is next read
+(`aura_index::sync`). A creature gone is let go as its turn comes. `Map::with_auras` is gone, its readers on the
+index.
+
+The update's walk (`aura_index::Walk`) is the old one with its idle turns left out. The old walk went, in key order,
+through every creature that had auras as the update began, and a turn with nothing due did nothing. The new one
+gives a turn to those due as it begins, and to those touched while it goes that had auras before and come later in
+the order (an aura put on by an earlier turn and due at once): the same turns, in the same order.
+
+`Map::pets` and `Map::charging` are sets read as `Map::casting` is (`pets_where`, `charging_where`): `pets::charmed`
+and `charge::start` add their creature, `add_creature` one that arrives so, and a look lets go of those no longer
+so.
+
+An aggressive pet's look leaves out, before anything else is asked of them, the units further off than the furthest
+it notices anyone from (`pets::ai::notice_range`: its detection range and the 25 yards it has for those far below
+it, 43 for an Imp Minion). What it asked of each stays as it was, its own notice of that unit by their levels
+(`ai::attack_distance`) among it, and that is never more than the range.
+
+### Exactness
+
+Nothing ticks, ends or is sent at another time or in another order. A debug build checks it at every update: the
+whole index against a look through every creature (`aura_index::stale`), each reading against the look it replaced,
+and the walk against the old one, kept beside it turn by turn (`Shadow`: whatever is passed over has nothing due).
+`tests_aura_index.rs` holds the index to a look through every creature after an aura is put on, put on again, taken
+off, its creature's death, going and arrival; has thirty creatures under an aura that stays get no turn until one's
+two-second aura ends on its update and another's pulse ticks on its own; and has an aura that comes due on a
+creature further on seen to on the same update, one on a creature passed or bare before on the next, as the old
+walk did. A step's panic is caught and logged, so to prove the checks bite, the suite was run once with the
+supervisor made to abort on one of these messages: 3,655 tests passed; and with the note taken out of `auras_mut`,
+109 of the 566 aura, pet, spell and boss tests failed.
+
+The pet's look: a debug build asserts of each unit left out that the pet wouldn't have noticed it from there;
+`no_one_is_noticed_from_further_than_an_aggressive_pet_looks` has it so for every pair of levels from 1 to 63, a
+creature, a player and a player's pet, with a detect-range aura either way, and the range no wider than the notice
+of one 25 levels below; `a_guardian_takes_on_the_foe_it_notices_and_none_further_off` has a guardian take a wolf at
+15 yards and not at 30 or 60, and one ten levels over it at 8 and not at 15, as before.
+
+### Measured
+
+The run above on the perf slot (4 cores for the server), wall µs an update, master's binary then this one:
+
+| Step | Eastern Kingdoms (40 players) | Kalimdor (no one) |
+|---|---|---|
+| auras | 261.0 → **14.3** | 256.7 → **12.9** |
+| pets | 175.8 → **102.6** | 0.1 → 0.2 |
+| spells | 35.0 → **9.4** | 27.0 → **1.3** |
+| boss mechanics | 4.5 → **0.2** | 5.1 → **0.2** |
+| charges | 0.4 → 0.4 | 0.1 → 0.2 |
+| the five | 476.7 → **126.9** | 289.0 → **14.8** |
+| the whole update | 1,512 → **1,227** | 998 → **765** |
+
+Eastern Kingdoms' updates over their 2 ms went from 15.1% to 3.4%; the bots ended at a mean level of 3.90, where
+they had 3.92. (With the walks gone and the pet's look as it was, pets took 158.0: the look's cut is the 55 since.)
+
+### What is left
+
+- **Pets, 103 µs**, for some ten pets out: the trainers' five imps and the warlocks' four or five. By the timers,
+  before the look's cut: the look 72 µs an update, the follow spot 39 (a ground query and a line of sight for each
+  pet that follows, eight an update at 5 µs each), a fight's step 18, the rest 25 with the timers' own. The look is now
+  about 17 by the difference. The follow spot of a pet at rest by a master at rest decides nothing (it is back at
+  its master's side whatever the spot), but its two queries keep the navmesh tiles under it asked for and in use,
+  so leaving them out would change when a tile is in: not done. Nor is a guardian whose master no one is near put
+  to sleep: it takes on a hostile creature that comes by, seen or not, and wouldn't then.
+- **Auras, 13 µs** on a continent with no one on it: the turns of the 103 and 203 creatures with an aura that
+  ticks, most every few seconds, each tick the work it was.
+- **The walk's creatures touched ahead** (`walk_late`) are looked through at each turn: none at this load; a turn
+  that put auras on hundreds of creatures further on would pay for each at every later turn of that update.
+- **`threat_sync::fade_changed`** still looks through every creature for those with threat on the unit, when a
+  Fade goes on or off. It went by the awake for one commit of this round, on the thought that a creature with
+  threat on anyone is awake; `Map::awake_where`'s own check said otherwise in the extended suite
+  (`effect_mechanics_taunts_and_fade` gives a creature threat with no fight), and the look went back.
