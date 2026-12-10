@@ -1,5 +1,5 @@
 //! Travelling past the starting areas: the boats' and zeppelins' clock and
-//! their schedule, the graveyard a logout skip goes to.
+//! their schedule, the graveyard a logout skip goes to, the Deeprun Tram.
 
 use std::time::{Duration, Instant};
 
@@ -814,4 +814,152 @@ fn the_five_ships_schedules_tell_their_docks_and_their_decks_are_floors() {
             );
         }
     }
+}
+
+/// The Deeprun Tram's bake (map 369, a tube with no terrain; decision 116):
+/// each door in leads onto the mesh; from there a walker reaches the door
+/// out, the platform's edge either side of every car at that station, and
+/// every creature of the station and its pits, the rats among them; and
+/// the tunnel is walked from one station to the other. A car's place at
+/// the far station is where its animation carries it from where it stands.
+/// Passed over where the bake isn't installed.
+#[test]
+#[ignore = "extended"]
+fn the_deeprun_tram_is_walkable_from_its_doors_to_its_cars() {
+    use crate::game::map::nav::{Nav, reaches};
+    const TRAM: u32 = 369;
+    const PLATFORM: f32 = -4.3;
+    const PIT: f32 = -13.86;
+    let Some(data) = crate::game::data::load::real_data() else {
+        return;
+    };
+    let dir = harness::real_data("nav");
+    let Some(mut nav) = Nav::open(&dir, "DeeprunTram") else {
+        eprintln!(
+            "passed over: no bake of the Deeprun Tram in {}",
+            dir.display()
+        );
+        return;
+    };
+    let v = |x: f32, y: f32, z: f32| Vector3d { x, y, z };
+    let mut walks = |from: Vector3d, to: Vector3d| {
+        nav.path(from, to)
+            .is_some_and(|p| p.last().is_some_and(|e| reaches(*e, to, 1.5)))
+    };
+    // Where each door in leads, and the door out of that station.
+    let station = |door_in: u32, door_out: u32| {
+        let t = data.area_triggers[&door_in]
+            .teleport
+            .as_ref()
+            .expect("it teleports");
+        assert_eq!(t.map, TRAM, "door {door_in}");
+        let out = &data.area_triggers[&door_out];
+        assert_eq!(out.map, TRAM, "door {door_out}");
+        (v(t.x, t.y, t.z), v(out.x, out.y, out.z))
+    };
+    let (ironforge, ironforge_out) = station(2175, 2166);
+    let (stormwind, stormwind_out) = station(2173, 2171);
+    let arrival = |y: f32| if y < 1250.0 { ironforge } else { stormwind };
+    let mut nav2 = Nav::open(&dir, "DeeprunTram").expect("the bake");
+    let mut ground = |x: f32, y: f32, z: f32| nav2.ground(x, y, z);
+    for (name, at, out) in [
+        ("Ironforge", ironforge, ironforge_out),
+        ("Stormwind", stormwind, stormwind_out),
+    ] {
+        let g = ground(at.x, at.y, at.z);
+        assert!(
+            g.is_some_and(|g| (g - at.z).abs() < 0.1),
+            "{name}'s arrival {at:?} stands on {g:?}"
+        );
+        let g = ground(out.x, out.y, out.z)
+            .unwrap_or_else(|| panic!("{name}'s door out is over the mesh"));
+        assert!(
+            walks(at, v(out.x, out.y, g)),
+            "{name}'s door out is reached"
+        );
+    }
+    // The tunnel, each way.
+    assert!(
+        walks(ironforge, stormwind),
+        "Ironforge to Stormwind on foot"
+    );
+    assert!(
+        walks(stormwind, ironforge),
+        "Stormwind to Ironforge on foot"
+    );
+    // The cars: three a track, each at its own station and, at its
+    // animation's far end, at the other.
+    let mut ends = Vec::new();
+    for s in data.gameobject_spawns[&TRAM]
+        .iter()
+        .filter(|s| (176_080..=176_085).contains(&s.entry))
+    {
+        let frames = &data.world.animations[&s.entry];
+        let far = frames
+            .iter()
+            .max_by(|a, b| (a.x.abs() + a.y.abs()).total_cmp(&(b.x.abs() + b.y.abs())))
+            .expect("frames");
+        let round = frames.last().expect("frames").time_ms;
+        for ms in [0, far.time_ms.min(round - 1)] {
+            let at = transports::animation_position(frames, ms, v(s.x, s.y, s.z), s.rotation)
+                .expect("its place");
+            ends.push((s.entry, at));
+        }
+    }
+    assert_eq!(ends.len(), 12, "six cars, two stations each");
+    let at_station = |y: f32| {
+        ends.iter()
+            .filter(|(_, at)| (at.y < 1250.0) == (y < 1250.0))
+            .count()
+    };
+    assert_eq!((at_station(0.0), at_station(2500.0)), (6, 6), "{ends:?}");
+    for (entry, at) in &ends {
+        // Over its track's pit, between two platforms.
+        let pit = ground(at.x, at.y, PIT);
+        assert!(
+            pit.is_some_and(|g| (g - PIT).abs() < 0.5),
+            "car {entry} at {at:?} is over {pit:?}"
+        );
+        for side in [-8.5, 8.5] {
+            let edge = ground(at.x + side, at.y, PLATFORM);
+            assert!(
+                edge.is_some_and(|g| (g - PLATFORM).abs() < 0.3),
+                "car {entry} at {at:?}: the platform {side} yards off is {edge:?}"
+            );
+            assert!(
+                walks(arrival(at.y), v(at.x + side, at.y, edge.unwrap())),
+                "car {entry} at {at:?}: its edge {side} yards off is reached"
+            );
+        }
+    }
+    // The stations' creatures (the rats of the platforms and the pits, the
+    // gnomes and their pets). The others are the sea's, outside the tube's
+    // glass a hundred yards down: not for walking to.
+    let (mut rats, mut sea) = (0, 0);
+    for s in &data.creature_spawns[&TRAM] {
+        if s.z < -50.0 {
+            sea += 1;
+            continue;
+        }
+        let g = ground(s.x, s.y, s.z);
+        assert!(
+            g.is_some_and(|g| (g - s.z).abs() < 1.0),
+            "creature {:?} at {} {} {} stands on {g:?}",
+            s.entries,
+            s.x,
+            s.y,
+            s.z
+        );
+        assert!(
+            walks(arrival(s.y), v(s.x, s.y, g.unwrap())),
+            "creature {:?} at {} {} {} is reached",
+            s.entries,
+            s.x,
+            s.y,
+            s.z
+        );
+        rats += usize::from(s.entries.contains(&13_016));
+    }
+    assert!(rats >= 13, "{rats} rats");
+    eprintln!("{rats} rats reached; {sea} creatures of the sea outside passed over");
 }

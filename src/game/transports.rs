@@ -488,7 +488,9 @@ pub fn passenger_local(world: Vector3d, world_o: f32, pose: &Pose) -> (Vector3d,
 
 /// An animated object's position `ms` into its animation: its frames' local
 /// offset at that time, turned by the object's rotation, about where it
-/// stands (Thistle Tea's animation route).
+/// stands (Thistle Tea's animation route). The turned offset is added on
+/// each axis: so each of the Deeprun Tram's six cars, turned a quarter
+/// about z, is carried along y to the other station (decision 116).
 pub fn animation_position(
     frames: &[crate::game::data::world::AnimationFrame],
     ms: u32,
@@ -525,7 +527,7 @@ pub fn animation_position(
     );
     Some(Vector3d {
         x: stands.x + r.0,
-        y: stands.y - r.1,
+        y: stands.y + r.1,
         z: stands.z + r.2,
     })
 }

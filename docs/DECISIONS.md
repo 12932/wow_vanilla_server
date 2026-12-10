@@ -2499,4 +2499,43 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        same spot releases to the same one; a player who is no game master has no such command) and
        `the_graveyard_command_tells_of_a_graveyard_across_the_sea_before_it_goes`.
 
+116. **The Deeprun Tram is baked, beside the checkout, and can be walked; its cars' animation carries them to the
+     other station** (2026-12-10; `feat/travel`).
+     - **The bake**: map 369 (`DeeprunTram`), with `wvs-setup --maps DeeprunTram` from the client
+       `data/nav/setup.json` records, into `/local/home/wallenx/other/nav-tram/nav` and not the checkout's `data/`
+       (live runs load that; installing it is the integrator's): `DeeprunTram.map`, `DeeprunTram.build.json` and
+       twelve tiles (`DeeprunTram_27..32_31..32.nav`), 30 MB, format 13, none failed. The map is one WMO with no
+       terrain tiles, so no terrain is baked: the tube's floor is the mesh's. The `models/` beside it are the
+       checkout's file for file (942, the same sha256), and its `setup.json` the same. To install, copy the
+       fourteen `DeeprunTram*` files into `data/nav/`. It was baked with the `wvs-setup` the worktree's `target/`
+       came with (a release build of 10:50 that day), not one built from this branch.
+     - **It can be walked**: each door in (area trigger 2175 from Ironforge, 2173 from Stormwind) arrives on the
+       mesh. From each arrival a path reaches the door out (2166, 2171), the station's three platforms (they
+       join round the tracks' ends), the platform's edge 8.5 yards either side of where each of the six cars
+       stands at that station, the two pits (z -13.86, by the ramps at the platforms' tunnel ends) and every
+       creature of the station, the rats of the platforms and the pits among them. The tunnel itself is walked
+       from station to station, 2,572 yards, each way. The creatures at z -120 are the sea's, outside the glass,
+       and are passed over.
+     - **The cars' far ends**: `transports::animation_position` took the turned offset's y away from where the
+       object stands. The six cars stand turned a quarter about z, three each way, with frames along their own x
+       of up to 2,483 yards: taken away, each car's far end was far outside the tube (176080's at y 4,955);
+       added, it is over the other station's pit with a platform either side. Nothing called the function but a
+       test of a lift's z, so nothing in play changed. Of the other animated objects the database has, only the
+       lifts of entry 152614 (half a yard) and the Scaffold Cars (a fiftieth) leave their z at all.
+     - **The cars and the lifts are still not carried by the server**, and the bots don't need them to be: a
+       movement packet that says it is on a transport is not checked for speed, whatever the transport, and the
+       server keeps the place the packet gives (`movement.rs`; `tests_review2`'s
+       `a_move_on_deck_is_not_pulled_back_for_speed`, a claimed deck 500 yards on with no transport in the
+       world). A rider by claim goes up Thunder Bluff's and the Undercity's lifts and across the tram as its own
+       client carries it. Carrying them (a rider's place kept from `animation_position` on the world's clock) is
+       correctness (the review's H1: a claimed transport isn't checked) and is left: until then the server
+       believes any place a claimed rider gives.
+     - **The alternative** to baking beside the checkout was to write into `data/nav/`, under other agents'
+       running servers.
+     - Tests, extended, on the real data: `the_deeprun_trams_doors_lead_in_and_out` (`tests_p3_network_real`: 2173
+       and 2175 lead in to map 369, the one tram and no copy; 2171 and 2166 lead out to Stormwind and Ironforge;
+       it needs no bake) and `the_deeprun_tram_is_walkable_from_its_doors_to_its_cars` (`tests_travel`: all of
+       the above on the bake, passed over where `DeeprunTram.map` isn't in the data's `nav/`; with the y taken
+       away again it fails: car 176080's far end is at y 4,955, over nothing).
+
 ## Left for later, and why

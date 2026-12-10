@@ -335,6 +335,71 @@ async fn ragefire_chasm_turns_the_young_away_and_its_exit_leads_out() {
     assert_eq!(out.query(|m| m.key).await.unwrap(), MapKey::world(1));
 }
 
+/// The Deeprun Tram's doors are area triggers, and on the real data they
+/// lead where they should: Stormwind's (2173) and Ironforge's (2175) lead
+/// in, each to its own station of the one open map (369, no copy of it),
+/// and each station's (2171 to Stormwind, 2166, a box, to Ironforge) leads
+/// out to its city. No level is asked.
+#[tokio::test]
+#[ignore = "extended"]
+async fn the_deeprun_trams_doors_lead_in_and_out() {
+    if !have_data() {
+        return;
+    }
+    const TRAM: u32 = 369;
+    let realm = players_realm();
+    let mut a = Client::connect(&realm, "A");
+    let g = a.enter("Rider", Race::Gnome, Class::Warrior).await;
+    // Through `door` from where it stands: the map and place it leads to.
+    async fn through(realm: &Arc<Realm>, a: &mut Client, door: u32) -> (u32, Vector3d) {
+        let (id, at) = trigger_at(realm, door);
+        go(realm, a, id, at).await;
+        a.clear();
+        a.send(CMSG_AREATRIGGER { trigger_id: door }).await;
+        let (to, pos) = a
+            .wait_for("SMSG_NEW_WORLD", |m| match m {
+                ServerOpcodeMessage::SMSG_NEW_WORLD(w) => Some((w.map, w.position)),
+                _ => None,
+            })
+            .await;
+        a.send(MSG_MOVE_WORLDPORT_ACK {}).await;
+        a.sees(a.guid).await;
+        (to.as_int(), pos)
+    }
+    let near = |at: Vector3d, (x, y, z): (f32, f32, f32)| {
+        (at.x - x).abs() < 0.01 && (at.y - y).abs() < 0.01 && (at.z - z).abs() < 0.01
+    };
+    for (door_in, station, door_out, city) in [
+        (
+            2173,
+            (67.7607, 2490.98, -4.29649),
+            2171,
+            (-8354.23, 524.068, 91.7971),
+        ),
+        (
+            2175,
+            (69.2277, 10.3932, -4.29665),
+            2166,
+            (-4839.51, -1317.74, 501.868),
+        ),
+    ] {
+        let (to, at) = through(&realm, &mut a, door_in).await;
+        assert_eq!(to, TRAM, "door {door_in} leads in");
+        assert!(near(at, station), "door {door_in}: {at:?}");
+        let tram = realm.registry.online(g).expect("online").map();
+        assert_eq!(
+            tram.query(|m| m.key).await.unwrap(),
+            MapKey::world(TRAM),
+            "the one tram, no copy"
+        );
+        let (to, at) = through(&realm, &mut a, door_out).await;
+        assert_eq!(to, 0, "door {door_out} leads out");
+        assert!(near(at, city), "door {door_out}: {at:?}");
+        let out = realm.registry.online(g).expect("online").map();
+        assert_eq!(out.query(|m| m.key).await.unwrap(), MapKey::world(0));
+    }
+}
+
 /// A duel from `a` to `b`, accepted and past its countdown.
 async fn duel(realm: &Arc<Realm>, a: &mut Client, b: &mut Client) {
     let (ga, gb) = (a.guid, b.guid);
