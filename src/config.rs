@@ -1091,6 +1091,11 @@ settings! {
         /// How far from a named creature's home, in yards, a living
         /// player counts in its crowd.
         named_yards: f32 = 50.0, Clamp(1.0, 533.0), Live, "";
+        /// Named creatures, by template, the named rule takes though the
+        /// navmesh puts their spawn outside `areas`: 3183 Yarrog Baneshadow
+        /// stands in the deep end of the Burning Blade Coven, which the
+        /// navmesh gives Durotar's own id. Only a named creature is taken.
+        named_also: Vec<u32> = vec![3183], Any, Live, "";
     }
 }
 

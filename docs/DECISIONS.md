@@ -1275,10 +1275,11 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
       one spawn on its map, in no pool, event or formation. Six stand in the areas and are reached: Garrick Padfoot
       (103; area 59, his own respawn 60 to 65 s), Grik'nir the Cold (808; 132, 60 to 80 s), Samuel Fipps (1919; 154,
       300 s), Meven Korgal (1667; 154, 60 to 65 s), Sarkoth (3281; 363, 60 to 65 s) and Chief Sharptusk Thornmantle
-      (8554; 358, 60 to 65 s). **Yarrog Baneshadow (3183) is not reached:** he stands in the Burning Blade Coven's
-      deep end, which the navmesh gives Durotar's id (14), like the Vile Familiars about him (above). Your call: 14 in
-      `areas` would take all of Durotar; a list of named creatures taken wherever the navmesh puts them would take him
-      alone.
+      (8554; 358, 60 to 65 s). **Yarrog Baneshadow (3183) stands outside them:** in the Burning Blade Coven's deep
+      end, which the navmesh gives Durotar's id (14), like the Vile Familiars about him (above); 14 in `areas` would
+      take all of Durotar. So `named_also` (a fourth key, not in your list, in a commit of its own: empty it, or drop
+      the commit, and he waits his 60 s) lists the named creatures the rule takes wherever the navmesh puts their
+      spawn, `[3183]` by default. Only a named creature is taken by it: a kobold listed there is still a kobold.
     - **Time until combat from spawning**, your other signal (2026-12-10): not built. Half its data is at hand: a
       creature keeps when it came into the world (`spawned_at`); its first damage has a place (`tap::damaged`, where
       it is tapped) but its time isn't kept. A field, and the rule to read it.

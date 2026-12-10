@@ -1255,6 +1255,13 @@ named_secs = 15.0
 # Default 50.0. Range 1 to 533, clamped. Changes at a reload.
 named_yards = 50.0
 
+# Named creatures, by template, the named rule takes though the
+# navmesh puts their spawn outside `areas`: 3183 Yarrog Baneshadow
+# stands in the deep end of the Burning Blade Coven, which the
+# navmesh gives Durotar's own id. Only a named creature is taken.
+# Default [3183]. Changes at a reload.
+named_also = [3183]
+
 # The fight record (docs/TESTING.md): a map copy's every unit's place
 # and state, sampled, and each move, cast, aura, blow, heal, death,
 # threat, victim and notice as it happens, a line of JSON each, in a

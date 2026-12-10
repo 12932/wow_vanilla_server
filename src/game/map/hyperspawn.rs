@@ -36,7 +36,8 @@
 //! home when it dies, it comes back `named_secs` after its death, beside
 //! its corpse; one already dead and waiting is brought forward as soon as
 //! that many stand there. The map keeps the few waiting ones in a list and
-//! looks at it once a second ([`named_waiting`]).
+//! looks at it once a second ([`named_waiting`]). One the navmesh puts
+//! outside the area it stands in is named in `named_also`.
 
 use std::time::{Duration, Instant};
 
@@ -359,13 +360,20 @@ pub fn creature_died(
     {
         return (base, corpse);
     }
-    if !area_of(map, Kind::Creature, spawn, home, known).is_some_and(|a| h.areas.contains(&a)) {
+    let inside =
+        area_of(map, Kind::Creature, spawn, home, known).is_some_and(|a| h.areas.contains(&a));
+    // Outside the areas, only a named creature listed as standing in one
+    // (`named_also`: where the navmesh gives its place another's id).
+    if !inside && !h.named_also.contains(&entry) {
         return (base, corpse);
     }
     let key = pocket_of(home.x, home.y, h.pocket_yards);
     let census = census(map, h.pocket_yards);
     if census.named.contains(&entry) {
         return named_died(map, g, home, base, corpse, h);
+    }
+    if !inside {
+        return (base, corpse);
     }
     let counts = census.creatures.clone();
     let (now, window) = (map.now, h.window_secs.max(1) as f64);
@@ -684,8 +692,8 @@ pub fn named_reading(map: &mut Map, at: Vector3d) -> Option<NamedReading> {
     let known = crate::game::map::scripts::creature_of_spawn(map, spawn)
         .and_then(|g| map.creature(g))
         .and_then(|c| c.zone_area);
-    let inside =
-        area_of(map, Kind::Creature, spawn, home, known).is_some_and(|a| h.areas.contains(&a));
+    let inside = h.named_also.contains(&entry)
+        || area_of(map, Kind::Creature, spawn, home, known).is_some_and(|a| h.areas.contains(&a));
     let about = about(map, home, h.named_yards);
     Some(NamedReading {
         entry,

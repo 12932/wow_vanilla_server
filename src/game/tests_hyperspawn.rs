@@ -685,6 +685,29 @@ async fn a_named_creature_outside_the_areas_keeps_its_normal_respawn() {
     assert_eq!(later, Duration::from_secs(280));
 }
 
+/// A named creature listed in `named_also` is taken outside the areas
+/// too (the navmesh gives Yarrog Baneshadow's cave Durotar's id); a
+/// kobold listed there is still a kobold, and outside them.
+#[tokio::test]
+async fn a_named_creature_listed_is_taken_outside_the_areas() {
+    let mut cfg = harness::test_config();
+    cfg.hyperspawn.named_also = vec![NAMED, KOBOLD];
+    let realm = realm_with(cfg);
+    let mut a = Client::connect(&realm, "A");
+    let g = a.enter("Alice", Race::Human, Class::Warrior).await;
+    let _others = others(&realm, 5).await;
+    let map = realm.maps.get(&realm, MapKey::world(0));
+    let (named, kobolds) = map
+        .query(move |m| {
+            place_in(m, ELWYNN);
+            (kill(m, THE_NAMED, g), rounds(m, g, ELWYNN, 10))
+        })
+        .await
+        .unwrap();
+    assert_eq!(named, FIFTEEN_SECONDS);
+    assert!(kobolds.iter().all(|t| *t == FIVE_MINUTES), "{kobolds:?}");
+}
+
 /// `named_crowd = 0` turns the rule off; and a `named_secs` longer than
 /// the creature's own respawn leaves it its own.
 #[tokio::test]
@@ -1135,7 +1158,8 @@ async fn northshires_kobolds_killed_fast_come_back_fast() {
 /// script's name), and its spawn stands in one of the default areas on
 /// the navmesh, so the named rule reaches it. All but Yarrog Baneshadow:
 /// he stands in the deep end of the Burning Blade Coven, which the navmesh
-/// gives Durotar's own id (14), as it does the Vile Familiars about him.
+/// gives Durotar's own id (14), as it does the Vile Familiars about him;
+/// `named_also` has him by default, and him alone.
 #[test]
 #[ignore = "extended"]
 fn the_starting_areas_named_targets_are_the_named_rules() {
@@ -1154,6 +1178,10 @@ fn the_starting_areas_named_targets_are_the_named_rules() {
         (8554, "Chief Sharptusk Thornmantle", 1, 358),
     ];
     let defaults = crate::config::HyperspawnConfig::default().areas;
+    assert_eq!(
+        crate::config::HyperspawnConfig::default().named_also,
+        vec![YARROG]
+    );
     let bake = crate::game::harness::real_data("nav");
     let mut wrong: Vec<String> = Vec::new();
     for (entry, name, map, area) in targets {
@@ -1194,50 +1222,80 @@ fn the_starting_areas_named_targets_are_the_named_rules() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// On the real world, with its navmesh: Garrick Padfoot, killed with
-/// Alice alone at his camp, comes back at his own time (60 to 65 s); with
-/// six there, 15 s after his death. The area is the navmesh's (nothing set
-/// by hand), and he is named by the map's own census.
-#[tokio::test]
-#[ignore = "extended"]
-async fn garrick_padfoot_with_six_about_comes_back_in_fifteen_seconds() {
-    const GARRICK: u32 = 80247;
+/// On the real world, with its navmesh (nothing set by hand; named by the
+/// map's own census): spawn `spawn` of `entry`, killed with one of `race`
+/// alone at its home, then again with six there: how long until it came
+/// back each time.
+async fn named_on_the_real_world(race: Race, spawn: u32, entry: u32) -> (Duration, Duration) {
     let db = crate::game::harness::real_data("db");
-    if crate::game::data::load::real_data().is_none() {
-        return;
-    }
     let mut cfg = harness::test_config();
     cfg.nav_dir = Some(crate::game::harness::real_data("nav"));
     cfg.terrain_dir = Some(crate::game::harness::real_data("terrain"));
     let (store, startup) = crate::game::store::Store::open(":memory:").unwrap();
     let realm = Realm::new(cfg, store, startup, harness::load_real(&db), None);
     let mut a = Client::connect(&realm, "A");
-    let g = a.enter("Alice", Race::Human, Class::Warrior).await;
-    let others = others(&realm, 5).await;
-    let them: Vec<Guid> = others.iter().map(|c| c.guid).collect();
-    let map = realm.maps.get(&realm, MapKey::world(0));
-    let (alone, crowded) = map
-        .query(move |m| {
-            let garrick = m.creature(of_spawn(m, GARRICK)).expect("Garrick Padfoot");
-            assert_eq!(garrick.entry, 103);
-            let home = garrick.home;
-            m.players.get_mut(&g).unwrap().movement.position = home;
-            let alone = kill(m, GARRICK, g);
-            let now = m.now;
-            let corpse = of_dead(m, GARRICK);
-            if let Some(Life::Dead { respawn_at, .. }) =
-                m.creature_mut(corpse).map(|c| &mut c.life)
-            {
-                *respawn_at = now;
-            }
-            ai::update_dead(m);
-            for p in &them {
-                m.players.get_mut(p).unwrap().movement.position = home;
-            }
-            (alone, kill(m, GARRICK, g))
-        })
-        .await
-        .unwrap();
+    let g = a.enter("Alice", race, Class::Warrior).await;
+    let mut them = Vec::new();
+    let mut clients = Vec::new();
+    for k in 0..5u8 {
+        let mut c = Client::connect(&realm, &format!("B{k}"));
+        them.push(
+            c.enter(&format!("Bob{}", (b'a' + k) as char), race, Class::Warrior)
+                .await,
+        );
+        clients.push(c);
+    }
+    let map = realm.maps.get(
+        &realm,
+        MapKey::world(if race == Race::Human { 0 } else { 1 }),
+    );
+    map.query(move |m| {
+        let it = m.creature(of_spawn(m, spawn)).expect("the named one");
+        assert_eq!(it.entry, entry);
+        let home = it.home;
+        m.players.get_mut(&g).unwrap().movement.position = home;
+        let alone = kill(m, spawn, g);
+        let now = m.now;
+        let corpse = of_dead(m, spawn);
+        if let Some(Life::Dead { respawn_at, .. }) = m.creature_mut(corpse).map(|c| &mut c.life) {
+            *respawn_at = now;
+        }
+        ai::update_dead(m);
+        for p in &them {
+            m.players.get_mut(p).unwrap().movement.position = home;
+        }
+        (alone, kill(m, spawn, g))
+    })
+    .await
+    .unwrap()
+}
+
+/// Garrick Padfoot, in Northshire Vineyards: killed with Alice alone at
+/// his camp, he comes back at his own time (60 to 65 s); with six there,
+/// 15 s after his death.
+#[tokio::test]
+#[ignore = "extended"]
+async fn garrick_padfoot_with_six_about_comes_back_in_fifteen_seconds() {
+    if crate::game::data::load::real_data().is_none() {
+        return;
+    }
+    let (alone, crowded) = named_on_the_real_world(Race::Human, 80247, 103).await;
+    assert!(
+        (Duration::from_secs(60)..=Duration::from_secs(65)).contains(&alone),
+        "his own time: {alone:?}"
+    );
+    assert_eq!(crowded, FIFTEEN_SECONDS);
+}
+
+/// Yarrog Baneshadow, where the navmesh says Durotar: the same, by
+/// `named_also`.
+#[tokio::test]
+#[ignore = "extended"]
+async fn yarrog_baneshadow_with_six_about_comes_back_in_fifteen_seconds() {
+    if crate::game::data::load::real_data().is_none() {
+        return;
+    }
+    let (alone, crowded) = named_on_the_real_world(Race::Orc, 12303, YARROG).await;
     assert!(
         (Duration::from_secs(60)..=Duration::from_secs(65)).contains(&alone),
         "his own time: {alone:?}"
