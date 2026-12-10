@@ -52,7 +52,7 @@ impl GameObject {
         f.set_u32(GAMEOBJECT_TYPE_ID, u32::from(t.kind));
         f.set_u32(GAMEOBJECT_ANIMPROGRESS, u32::from(s.anim_progress));
         if t.kind == 11 {
-            f.set_u32(GAMEOBJECT_LEVEL, crate::game::uptime_ms());
+            f.set_u32(GAMEOBJECT_LEVEL, crate::game::world_ms());
         }
         let position = Vector3d {
             x: s.x,
@@ -83,7 +83,7 @@ impl GameObject {
                 Placement::Transport {
                     position: self.position,
                     orientation: self.orientation,
-                    time: crate::game::uptime_ms(),
+                    time: crate::game::world_ms(),
                 }
             } else {
                 Placement::Position {

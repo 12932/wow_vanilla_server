@@ -2376,5 +2376,37 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
      - Tests: `tests_mailbox::a_late_map_still_reads_its_mailbox` (every update two intervals long, the runtime's
        timers kept current: it timed out before), `map::corking_tests::an_update_due_goes_first_but_for_the_mailboxs_turn`,
        `conn::tests::a_parked_corks_time_is_the_worlds` (the world at ten times real time).
+113. **Boats and zeppelins keep the world's time** (2026-12-10; `feat/travel`, from the inventory for the bots' road
+     to level 23: at `--speed 25` one sailing cost a bot 40 to 163 minutes of played time). The transports' clock
+     was `game::uptime_ms`, the machine's milliseconds since the start, whatever `WVS_SPEED` was: a flight, a walk,
+     a cast and a cooldown went 25 times as fast, and a ship did not. It is now `game::world_ms`, the world's
+     milliseconds since the start (`crate::clock`).
+     - **Every caller of `uptime_ms`, and what became of it**:
+       - `transports.rs`, six: the clock that moves the ships (`start`, twice), a login aboard (`aboard_at_login`,
+         `place_aboard`), a map built again (`restore`), a passenger come across with their ship (`settle_aboard`).
+         All `world_ms` now.
+       - `map/gameobject.rs`, two: an elevator's `GAMEOBJECT_LEVEL` as it spawns and the path time in a create
+         (types 11 and 15). Both `world_ms` now: a ship's create must tell the time its pose is worked out by.
+       - `map/gm.rs`, one: `.server info`'s uptime. Left on the machine's clock: it says how long the process has
+         run. It is `uptime_ms`'s only caller now.
+       - The tests' five (`tests.rs`, the real Booty Bay boat) follow the transports' clock; `skip_uptime` is
+         `skip_world_ms`.
+     - **At a speed of 1 nothing changes**: `clock::now` is the machine's `Instant::now` then, and `world_ms` counts
+       what `uptime_ms` did. A real client is told the same path time and sees the same ship.
+     - **Sped up, a round takes its share of the machine's time**: the Menethil boat's 295.6 s round takes 11.8 s
+       at 25. What animates a ship from its create must run at the server's speed, as `clock.rs` says of everything
+       a client times; peon's clock does.
+     - **The count wraps sooner, and I left it**: a `u32` of milliseconds wraps every 49.7 days of the world's
+       (review 2's L3), which is every 47.7 hours of the machine's at 25 and 23.9 at 50. At the wrap each ship
+       jumps once to another moment of its round (2^32 is no multiple of a period), with those aboard. The
+       create's path time is a `u32` on the wire, so a client that adds its own elapsed milliseconds with a
+       wrapping add follows the server through the wrap. The alternative, a 64-bit count taken modulo each ship's
+       period, changes what a create tells; yours to ask for if a run of two days at 25 matters.
+     - Tests (`tests_travel`, the world at 25): `the_transports_clock_goes_at_the_worlds_speed` (25 ms for each
+       of the machine's, the uptime still the machine's), `a_ship_sails_and_tells_its_time_by_the_worlds_clock`
+       (the create's path time, and where one aboard is carried to, reckoned from the machine's clock alone) and
+       `a_ships_round_takes_its_share_of_the_machines_time` (a half-minute round comes round in 1.2 s). With the
+       callers put back on `uptime_ms` the last two fail (a path time of 446 where 10,299 to 11,221 was due; no
+       second create in 20 s). The transport tests there were pass as they did.
 
 ## Left for later, and why

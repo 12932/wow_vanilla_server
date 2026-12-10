@@ -69,8 +69,9 @@ There is no world tick.
 - **Copies** (`src/game/instances.rs`): a dungeon, raid or battleground copy is a map actor keyed by its map and an
   instance id; `Map::teleport` picks the copy. Battleground queues are in `src/game/battlegrounds.rs`, a match's
   rules in `map/battleground.rs`.
-- **Transports** (`src/game/transports.rs`): boats and zeppelins on their paths, moved between maps by a clock of
-  their own; every player in a map knows them (`Map::globals`).
+- **Transports** (`src/game/transports.rs`): boats and zeppelins on their paths, moved between maps by a task of
+  their own on the world's clock (`game::world_ms`, not the machine's); every player in a map knows them
+  (`Map::globals`).
 - **Accounts** (`src/accounts.rs`): SRP verifiers, GM levels and bans in the store's file, on a connection of their
   own, shared by the login server and the world. GM commands are gated by level (`gm::needed_level`).
 - **The store** (`src/game/store.rs`): `characters.sqlite`, behind one thread, so reads see earlier saves. The schema

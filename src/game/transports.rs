@@ -6,7 +6,8 @@
 //! delay at a stop, and jumping to the next map at a transition node. Every
 //! player in its map knows it. When its path crosses to another map, it
 //! goes there, and so do those aboard, at their place on deck, turned with
-//! the ship.
+//! the ship. Its time is the world's ([`crate::game::world_ms`]): with the
+//! world sped up, a round takes its share of the machine's time.
 //!
 //! Elevators and the like (type 11) move by their `TransportAnimation`
 //! frames about where they stand.
@@ -586,7 +587,7 @@ pub fn aboard_at_login(realm: &Realm, row: &mut crate::game::store::CharacterRow
     let Some(route) = route_of(realm, entry) else {
         return;
     };
-    let pose = route.pose_at(crate::game::uptime_ms());
+    let pose = route.pose_at(crate::game::world_ms());
     if pose.map == row.map {
         return;
     }
@@ -604,7 +605,7 @@ pub fn place_aboard(realm: &Realm, p: &mut crate::game::map::player::Player) {
     let Some(route) = route_of(realm, entry) else {
         return;
     };
-    let pose = route.pose_at(crate::game::uptime_ms());
+    let pose = route.pose_at(crate::game::world_ms());
     if pose.map != p.row.map {
         return;
     }
@@ -657,7 +658,7 @@ pub fn start(realm: &Arc<Realm>) {
     if routes.is_empty() || tokio::runtime::Handle::try_current().is_err() {
         return;
     }
-    let now = crate::game::uptime_ms();
+    let now = crate::game::world_ms();
     for r in &mut routes {
         let (map, pos) = r.at(now);
         r.map = map;
@@ -678,7 +679,7 @@ pub fn start(realm: &Arc<Realm>) {
             let Some(realm) = weak.upgrade() else {
                 return;
             };
-            let (now, at) = (crate::game::uptime_ms(), crate::clock::now());
+            let (now, at) = (crate::game::world_ms(), crate::clock::now());
             for ((r, b), last) in routes.iter_mut().zip(&mut watch).zip(&mut carried) {
                 b.run("a transport's clock", at, || {
                     #[cfg(test)]
@@ -705,7 +706,7 @@ pub fn restore(map: &mut crate::game::map::Map) {
         return;
     }
     let realm = map.realm.clone();
-    let now = crate::game::uptime_ms();
+    let now = crate::game::world_ms();
     for r in routes(&realm) {
         let (on, pos) = r.at(now);
         if on != map.key.map || map.gameobject(r.guid).is_some() {
@@ -782,7 +783,7 @@ pub fn settle_aboard(map: &mut Map, g: Guid) {
     let Some(route) = route_of(&map.realm, entry_of(t.guid)) else {
         return;
     };
-    let pose = route.pose_at(crate::game::uptime_ms());
+    let pose = route.pose_at(crate::game::world_ms());
     if pose.map == map.key.map {
         on_deck(map, g, t.position, t.orientation, &pose);
     }
