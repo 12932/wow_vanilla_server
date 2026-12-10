@@ -2415,3 +2415,82 @@ they had 3.92. (With the walks gone and the pet's look as it was, pets took 158.
   Fade goes on or off. It went by the awake for one commit of this round, on the thought that a creature with
   threat on anyone is awake; `Map::awake_where`'s own check said otherwise in the extended suite
   (`effect_mechanics_taunts_and_fade` gives a creature threat with no fight), and the look went back.
+## A sped-up world: the update's looks and the map's loop (2026-12-10)
+
+peon proves a change with 40 bots in one starting area for 10,800 game seconds at `--speed 25`; the ask was the same
+run at 50. This is `perf/c`'s part (the measurement, the values, the objects, the loop); the despawns, the creatures
+and the auras are other packages' (`perf/a`, `perf/b`).
+
+### The units, and the budget
+
+Every time in `WVS_STATS_FILE`'s lines and in peon's `summary.md` is the **world's time: the machine's times the
+speed**. `Map::step` and `Map::update` time themselves with `clock::now` and `clock::since`, and the world's clock is
+`real + elapsed * speed` (`src/clock.rs`); `cpu_secs` alone is the machine's. So an update of "37.8 ms" at a speed
+of 25 is 1.5 ms of its thread. The ticker is `clock::interval(UPDATE_INTERVAL)`, a tokio interval of 50 ms over the
+speed: **2 ms of the machine's at 25, 1 ms at 50**; "over 50 ms" is over that. A step's time by update, from a run's
+stats file: sum `steps_us` over the lines, over the count of `updates_us`.
+
+### What the looks were
+
+Master (0.1.156), 40 bots in Deathknell, the server on 4 cores, speed 25: Eastern Kingdoms (23,346 creatures, 8,589
+game objects, 280 awake) took 1,512 µs an update, 15.1% of them late; Kalimdor, with no one on it, 1,002 µs.
+
+- **`Map::flush_values`** went through every creature of the map to find those with a field changed: 159 µs an
+  update (169 on Kalimdor, empty). Now `Map::creature_mut`, `creature_at_mut` and `add_creature` note the creature
+  (`Map::values_touched`, a flag on the creature so each is noted once), and the flush looks at those. A change of
+  the tappers' group still looks at every creature, as before. The rule: a creature's fields and `tapped_by` change
+  only through `Map::creature_mut` or `creature_at_mut` (or after `Map::touch_creature`); a debug build goes through
+  every creature at each flush and panics on one changed and not noted.
+- **`objects::update`'s traps**: every trap of the map was looked at each update for a
+  player in its radius: 147 µs. Now the traps are kept by cell (`Objects::trap_cells`), and the update looks at those
+  within the widest trap's reach of a player's cell, and at those someone set (a hunter's, which go by their owner's
+  enemies). A trap's state and its start delay are made at the first look after it is added, as before; a debug
+  build checks that a trap left out holds no target.
+- **`quests::update_objects`** went through every game object's observers to give each player theirs: 17 µs (9 on
+  an empty map). With fewer known objects among the players than objects on the map, it now goes through each
+  player's known set, in the map's order; a debug build compares the two.
+
+### The loop
+
+- **A late map never read its mailbox.** The loop's `select!` is biased to the ticker; with an update due at every
+  look, the events waited for as long as the map stayed late. At a speed of 50 on master: 19,601 packets waiting,
+  33,767 of 36,118 casts refused, the bots at level 2.1. Now the mailbox has one burst after each update
+  (`map::update_first`; DECISIONS 113).
+- **The broadcast window was nothing at a speed above 1**: a parked cork's time was the machine's and the wait for
+  it the world's. On the world's clock now (`Cork::park`).
+- Read and left: tokio's `interval` under `MissedTickBehavior::Delay` calls a tick missed only past 5 ms of the
+  machine's; a map later than that drops ticks, one less late runs its updates back to back. The steps go by
+  `map.now` against times of their own, not by a step of time, so a late update does what is due and no more. The
+  writers (woken by what is queued), the sessions and `EVENT_BURST` pace nothing by the machine's clock.
+
+### Measured
+
+The same run on the same cores (the server on 16-19, the bots on 20-23), 3,600 game seconds of hunting:
+
+| Eastern Kingdoms, µs of the machine's an update | Master, speed 25 | After, speed 25 | Master, speed 50 | After, speed 50 |
+|---|---|---|---|---|
+| The update | 1,512 | **1,192** | 2,600 | **1,179** |
+| values | 159.0 | **16.5** | | 17.2 |
+| objects | 146.6 | **4.2** | 353 | 4.5 |
+| quest objects | 17.4 | **8.5** | | 8.7 |
+| visibility / misc / batches | 29.6 / 20.9 / 10.7 | 35.5 / 20.2 / 10.0 | | 43.3 / 21.6 / 12.7 |
+| Updates late | 15.1% | **2.5%** | 87.6% | 64.5% |
+| Updates a game second | 20.3 | 20.4 | 8.2 | 16.3 |
+| The thread busy | 78% | 62% | 98% | 98% |
+| Mailbox, most | 226 | 32 | 19,601 | **74** |
+| Kalimdor (empty), the update | 1,002 | **833** | 817 | 739 |
+| The bots' mean level / kills / deaths | 3.92 / 2,530 / 2 | 3.85 / 2,490 / 1 | 2.10 / 718 / 7 | **3.88 / 2,415 / 3** |
+
+At 50 the map is still late two updates in three (the despawns' 373 µs, the auras' 238, the pets' 150 and the
+creatures' 217 are the other packages'), and the bots do what they do at 25 all the same: what broke them was the
+mailbox, not the lateness.
+
+### What is left
+
+- **misc** (20 µs): `environment::update` reads the liquid under each player every 500 ms; work for those there.
+- **visibility** (36 µs) and **batches** (10 µs) cost by who moved and what was sent. The visibility budget
+  (`refresh_budget_ms`, 10 ms) is the world's time, 200 µs of the machine's at a speed of 50: a second in five had
+  objects left for the next update there (one in fifteen at 25), 13 at most.
+- **`elemental::update`** goes through every game object and creature once in 5 s (2.7 µs an update on average,
+  some 270 µs in the update it runs in).
+- The ticker's 5 ms: tokio's timers are a millisecond coarse, so a speed above 50 wants a ticker of the map's own.

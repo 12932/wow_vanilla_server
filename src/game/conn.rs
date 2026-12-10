@@ -591,7 +591,8 @@ struct Subscription {
 /// isn't corked, so a map uncorks before it hands a client, or word of one,
 /// to another task (see `map::run`).
 pub struct Cork {
-    /// When what it holds was first parked ([`Cork::park`]).
+    /// When what it holds was first parked ([`Cork::park`]), by the
+    /// world's clock.
     since: Option<std::time::Instant>,
     _not_send: std::marker::PhantomData<*const ()>,
 }
@@ -641,7 +642,11 @@ impl Cork {
     /// cork on the thread is alive (which keeps it).
     pub fn park(self) -> Option<Parked> {
         let me = std::mem::ManuallyDrop::new(self);
-        let since = me.since.unwrap_or_else(std::time::Instant::now);
+        // The world's clock, as the map that waits on it reads
+        // (`clock::sleep_until`): the machine's own is behind it at any
+        // speed but 1, by the whole run's time, and a map's window
+        // (`[network] broadcast_batch_ms`) was over before it began.
+        let since = me.since.unwrap_or_else(crate::clock::now);
         let state = CORK.with_borrow_mut(|c| {
             c.depth -= 1;
             if c.depth > 0 {
@@ -683,7 +688,7 @@ pub struct Parked {
 }
 
 impl Parked {
-    /// When it was first parked.
+    /// When it was first parked, by the world's clock ([`crate::clock`]).
     pub fn since(&self) -> std::time::Instant {
         self.since
     }
@@ -2416,6 +2421,37 @@ mod tests {
         drop(parked);
         assert_eq!(opcodes(&mut ra), [1, 2, 3]);
         assert!(Cork::new().park().is_none(), "an empty cork parks nothing");
+    }
+
+    /// A parked cork's time is the world's, which the map's window is
+    /// counted from: with the world at ten times real time and a tenth of
+    /// a second gone, the world's clock is nine tenths ahead of the
+    /// machine's, and a time of the machine's would have every window
+    /// over as it began (the cork pushed at once, whatever
+    /// `[network] broadcast_batch_ms` said).
+    #[test]
+    fn a_parked_corks_time_is_the_worlds() {
+        assert!(
+            crate::clock::start_at(10.0),
+            "the clock was looked at before the test set its speed"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        let feed = Feed::new(1);
+        let (a, _ra) = Outbound::detached();
+        let table = |i: usize| (i == 0).then(|| a.clone());
+        let cork = Cork::new();
+        broadcast(&feed, &frame(1, &[0; 4]), &clients(&[0]), table);
+        let before = crate::clock::now();
+        let parked = cork.park().expect("it holds something");
+        assert!(
+            parked.since() >= before && parked.since() <= crate::clock::now(),
+            "parked {:?} before the world's now",
+            crate::clock::since(parked.since())
+        );
+        // Taken up and parked again, it keeps its first time.
+        let since = parked.since();
+        let parked = Cork::resume(parked).park().expect("still");
+        assert_eq!(parked.since(), since);
     }
 
     /// What anyone sends a client of a feed uncorked comes after the

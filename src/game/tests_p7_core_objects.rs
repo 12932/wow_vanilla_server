@@ -340,3 +340,85 @@ async fn a_spawned_chest_gives_its_loot_and_comes_back_at_its_spawns_time() {
     .await;
     assert!(back.is_some_and(|s| (178..=180).contains(&s)), "{back:?}");
 }
+
+/// A trap nobody set springs on players alone, so the trap look goes over
+/// the traps in reach of a cell with a player in it (and those someone
+/// set), not every trap on the map; and one it leaves out is as it would
+/// be had it been looked at. Its four seconds' start run from the first
+/// look after it came, with no one near, not from a player's coming: five
+/// seconds on, a player who walks into its circle is marked at the next
+/// look.
+#[tokio::test]
+async fn a_trap_out_of_every_players_reach_is_left_out_of_the_look_and_armed_all_the_same() {
+    let realm = realm();
+    let mut a = Client::connect(&realm, "A");
+    let g = a.enter("Alice", Race::Human, Class::Warrior).await;
+    a.heartbeat(START.0, START.1, START.2).await;
+    let map = world_map(&realm);
+    let out = on(&map, move |m| {
+        let p = m.players[&g].position();
+        // Fifteen yards' circle reaches a cell (50 yards) round its own:
+        // four cells off is out of it.
+        let far = Vector3d { x: p.x + 200.0, ..p };
+        let trap = objects::summon(m, None, TRAP, far, 0.0, 0, 0, 0, None).unwrap();
+        let looked_at = |m: &Map| {
+            m.objects
+                .traps_to_look_at(m.players.values().map(|p| p.cell))
+                .contains(&trap)
+        };
+        let marks = |m: &Map| {
+            auras::auras(m, g).map_or(0, |a| a.holders.iter().filter(|h| h.spell == MARK).count())
+        };
+        look(m);
+        let far_off = (looked_at(m), marks(m));
+        m.now += Duration::from_secs(5);
+        look(m);
+        let later = (looked_at(m), marks(m));
+        // Alice, fourteen yards from it, as a move takes her there.
+        let at = Vector3d { x: far.x - 14.0, ..far };
+        let cell = crate::game::map::grid::cell_of(at.x, at.y);
+        let p = m.players.get_mut(&g).unwrap();
+        let was = std::mem::replace(&mut p.cell, cell);
+        p.movement.position = at;
+        m.grid.relocate(g, was, cell);
+        let near = looked_at(m);
+        look(m);
+        (far_off, later, near, marks(m))
+    })
+    .await;
+    assert_eq!(
+        out,
+        ((false, 0), (false, 0), true, 1),
+        "left out while no one is near, and sprung at once when one is: armed since its first look"
+    );
+}
+
+/// A trap someone set springs on creatures too: it is looked at wherever
+/// the players are.
+#[tokio::test]
+async fn a_trap_someone_set_is_looked_at_wherever_the_players_are() {
+    let realm = realm();
+    let mut a = Client::connect(&realm, "A");
+    let g = a.enter("Alice", Race::Human, Class::Warrior).await;
+    a.heartbeat(START.0, START.1, START.2).await;
+    let map = world_map(&realm);
+    let out = on(&map, move |m| {
+        let p = m.players[&g].position();
+        let far = Vector3d { x: p.x + 200.0, ..p };
+        let hers = objects::summon(m, Some(g), TRAP, far, 0.0, 0, 0, 0, None).unwrap();
+        let nobodys = objects::summon(m, None, TRAP, far, 0.0, 0, 0, 0, None).unwrap();
+        look(m);
+        let looked = m
+            .objects
+            .traps_to_look_at(m.players.values().map(|p| p.cell));
+        let before = (looked.contains(&hers), looked.contains(&nobodys));
+        // Gone, it is no longer looked for.
+        objects::despawn(m, hers);
+        let looked = m
+            .objects
+            .traps_to_look_at(m.players.values().map(|p| p.cell));
+        (before, looked.contains(&hers))
+    })
+    .await;
+    assert_eq!(out, ((true, false), false));
+}

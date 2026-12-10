@@ -1392,6 +1392,8 @@ mod tests_taming;
 #[cfg(test)]
 mod tests_terrain;
 #[cfg(test)]
+mod tests_update_looks;
+#[cfg(test)]
 mod tests_visibility;
 #[cfg(test)]
 mod tests_warrior_dps;

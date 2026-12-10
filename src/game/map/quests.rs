@@ -545,6 +545,38 @@ fn chest_for_quest(
             .any(|i| wanted.contains(&i))
 }
 
+/// Each player's known game objects, in the objects' key order, from the
+/// objects' observers: a look through every object on the map.
+pub(crate) fn objects_by_observers(map: &Map) -> ahash::AHashMap<Guid, Vec<Guid>> {
+    let mut objects_of: ahash::AHashMap<Guid, Vec<Guid>> = ahash::AHashMap::new();
+    for (_, o) in map.gameobjects.iter() {
+        for p in &o.observers {
+            objects_of.entry(*p).or_default().push(o.guid);
+        }
+    }
+    objects_of
+}
+
+/// [`objects_by_observers`], from the players' known sets: a look through
+/// what each player knows.
+pub(crate) fn objects_by_known(map: &Map) -> ahash::AHashMap<Guid, Vec<Guid>> {
+    let mut objects_of: ahash::AHashMap<Guid, Vec<Guid>> = ahash::AHashMap::new();
+    for p in map.players.values() {
+        let mut keyed: Vec<(usize, Guid)> = p
+            .known
+            .iter()
+            .filter(|k| guid::is_game_object(**k))
+            .filter_map(|k| Some((*map.gameobject_by_guid.get(k)?, *k)))
+            .collect();
+        if keyed.is_empty() {
+            continue;
+        }
+        keyed.sort_unstable();
+        objects_of.insert(p.guid, keyed.into_iter().map(|(_, g)| g).collect());
+    }
+    objects_of
+}
+
 /// Every few updates: each player's quest objects shown as usable to them
 /// or not, as their quests stand.
 pub fn update_objects(map: &mut Map) {
@@ -552,36 +584,34 @@ pub fn update_objects(map: &mut Map) {
         return;
     }
     let data = map.realm.data.clone();
-    // Each player's known game objects, from the objects' observers: a
-    // look through every player's known set (each of a crowd's thousands
-    // of players knowing all the others) cost the square of the crowd
-    // every tenth update.
-    let mut objects_of: ahash::AHashMap<Guid, Vec<Guid>> = ahash::AHashMap::new();
-    for (_, o) in map.gameobjects.iter() {
-        for p in &o.observers {
-            objects_of.entry(*p).or_default().push(o.guid);
+    // Each player's known game objects, from whichever is the less to look
+    // through: the objects' observers, or the players' known sets. A look
+    // through every player's known set (each of a crowd's thousands of
+    // players knowing all the others) cost the square of the crowd every
+    // tenth update; a look through every object's observers cost a
+    // continent's thousands of objects, with forty players on it or none.
+    // Either way in the objects' key order.
+    let known_in_all: usize = map.players.values().map(|p| p.known.len()).sum();
+    let mut objects_of = if known_in_all < map.gameobjects.len() {
+        objects_by_known(map)
+    } else {
+        objects_by_observers(map)
+    };
+    #[cfg(debug_assertions)]
+    {
+        let (by_known, by_observers) = (objects_by_known(map), objects_by_observers(map));
+        for g in map.players.keys() {
+            debug_assert_eq!(
+                by_known.get(g),
+                by_observers.get(g),
+                "{}: a player's known game objects aren't those that have them as an observer",
+                map.key
+            );
         }
     }
     let players: Vec<Guid> = map.players.keys().copied().collect();
     for g in players {
         let known: Vec<Guid> = objects_of.remove(&g).unwrap_or_default();
-        #[cfg(debug_assertions)]
-        {
-            let mut by_known: Vec<Guid> = map.players[&g]
-                .known
-                .iter()
-                .copied()
-                .filter(|k| guid::is_game_object(*k) && map.gameobject(*k).is_some())
-                .collect();
-            by_known.sort_unstable();
-            let mut by_observers = known.clone();
-            by_observers.sort_unstable();
-            debug_assert_eq!(
-                by_known, by_observers,
-                "{}: a player's known game objects aren't those that have them as an observer",
-                map.key
-            );
-        }
         let mut changed = Vec::new();
         let mut wanted = None;
         for o in known {

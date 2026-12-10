@@ -25,6 +25,7 @@ use crate::game::guid;
 use crate::game::map::Map;
 use crate::game::map::combat::dist;
 use crate::game::map::gameobject::GameObject;
+use crate::game::map::grid::CellKey;
 use crate::game::map::spells::{Casting, Targets};
 
 pub const GO_DOOR: u8 = 0;
@@ -93,9 +94,20 @@ pub struct Objects {
     /// object, spell, user).
     pub pending_spells: Vec<(Instant, Guid, u32, Guid)>,
     pub next_trap_look: Option<Instant>,
-    /// The map's traps (`GO_TRAP`), as they are added and removed: what
-    /// the trap look goes over, not every object on the map.
+    /// The map's traps (`GO_TRAP`), as they are added and removed.
     pub trap_objects: ahash::AHashSet<Guid>,
+    /// The same traps by the grid cell they lie in (an object doesn't
+    /// move): the trap look goes over those in reach of a cell with a
+    /// player in it, not every trap on the map.
+    trap_cells: AHashMap<CellKey, Vec<Guid>>,
+    /// Traps added since the last trap look, which makes their state.
+    traps_new: Vec<Guid>,
+    /// Traps someone set (their state's `owner`): they spring on creatures
+    /// too, so each is looked at wherever the players are.
+    traps_owned: ahash::AHashSet<Guid>,
+    /// How many cells from its own the widest trap's circle reaches (every
+    /// trap's whose state was made, ever: it only grows).
+    trap_reach: i32,
     /// A script's lock on an object, over its template's: unlocked
     /// (`false`, vmangos's object actions 6 and 9) or locked (`true`, 7 and
     /// 18), as Thistle Tea's `lock_override`.
@@ -171,6 +183,69 @@ pub fn linked_entry(t: &GameObjectTemplate) -> u32 {
         GO_SPELL_FOCUS => t.data[2],
         GO_GOOBER => t.data[12],
         _ => 0,
+    }
+}
+
+impl Objects {
+    /// A trap comes into the map, lying in `cell`.
+    pub fn trap_added(&mut self, g: Guid, cell: CellKey) {
+        self.trap_objects.insert(g);
+        self.trap_cells.entry(cell).or_default().push(g);
+        self.traps_new.push(g);
+    }
+
+    /// A trap leaves the map, from `cell`.
+    pub fn trap_removed(&mut self, g: Guid, cell: CellKey) {
+        self.trap_objects.remove(&g);
+        self.traps_owned.remove(&g);
+        if let Some(traps) = self.trap_cells.get_mut(&cell) {
+            traps.retain(|t| *t != g);
+            if traps.is_empty() {
+                self.trap_cells.remove(&cell);
+            }
+        }
+    }
+
+    /// A trap's state, made: its circle's reach and its owner noted for
+    /// the trap look.
+    fn arm(&mut self, g: Guid, trap: Trap) {
+        if trap.radius > 0.0 {
+            // As `Grid::around` reaches.
+            let reach = (trap.radius / crate::game::map::grid::CELL_YARDS).ceil() as i32;
+            self.trap_reach = self.trap_reach.max(reach);
+        }
+        if trap.owner.is_some() {
+            self.traps_owned.insert(g);
+        }
+        self.traps.insert(g, trap);
+    }
+
+    /// The traps a look is to go over: every trap someone set, and nobody's
+    /// (which spring on players alone) lying in reach of a cell with a
+    /// player in it. In the guids' order.
+    pub(crate) fn traps_to_look_at(&self, players: impl Iterator<Item = CellKey>) -> Vec<Guid> {
+        let r = self.trap_reach;
+        let mut cells: Vec<CellKey> = players.collect();
+        cells.sort_unstable();
+        cells.dedup();
+        let mut around: Vec<CellKey> = cells
+            .iter()
+            .flat_map(|&(cx, cy)| {
+                (cx - r..=cx + r).flat_map(move |x| (cy - r..=cy + r).map(move |y| (x, y)))
+            })
+            .collect();
+        around.sort_unstable();
+        around.dedup();
+        let mut traps: Vec<Guid> = around
+            .iter()
+            .filter_map(|c| self.trap_cells.get(c))
+            .flatten()
+            .copied()
+            .chain(self.traps_owned.iter().copied())
+            .collect();
+        traps.sort_unstable();
+        traps.dedup();
+        traps
     }
 }
 
@@ -395,7 +470,7 @@ fn register(
     let now = map.now;
     match t.kind {
         GO_TRAP => {
-            map.objects.traps.insert(g, trap_of(t, owner, now));
+            map.objects.arm(g, trap_of(t, owner, now));
         }
         GO_RITUAL => {
             map.objects
@@ -480,6 +555,7 @@ pub fn despawn_then(map: &mut Map, g: Guid, back: Option<Duration>) {
 
 fn forget(map: &mut Map, g: Guid) {
     map.objects.traps.remove(&g);
+    map.objects.traps_owned.remove(&g);
     map.objects.rituals.remove(&g);
     map.objects.goobers.remove(&g);
     map.objects.closes.retain(|(_, o, _)| *o != g);
@@ -989,7 +1065,7 @@ fn ensure_trap(map: &mut Map, g: Guid, t: &GameObjectTemplate) {
             .gameobject(g)
             .map(|o| o.fields.get_guid(OBJECT_FIELD_CREATED_BY))
             .filter(|o| !o.is_zero());
-        map.objects.traps.insert(g, trap_of(t, owner, now));
+        map.objects.arm(g, trap_of(t, owner, now));
     }
 }
 
@@ -1815,18 +1891,36 @@ pub fn update(map: &mut Map) {
     }
     map.objects.next_trap_look = Some(now + TRAP_TICK);
     let data = map.realm.data.clone();
-    let traps: Vec<(Guid, u32)> = map
-        .objects
-        .trap_objects
-        .iter()
-        .filter_map(|&g| map.gameobject(g).map(|o| (g, o.entry)))
-        .collect();
-    for (g, entry) in traps {
+    // The state of each trap added since the last look, made now as a look
+    // over every trap made it: its start delay runs from here.
+    for g in std::mem::take(&mut map.objects.traps_new) {
         if !map.objects.traps.contains_key(&g)
-            && let Some(t) = data.gameobject_templates.get(&entry)
+            && let Some(t) = map
+                .gameobject(g)
+                .and_then(|o| data.gameobject_templates.get(&o.entry))
         {
             ensure_trap(map, g, t);
         }
+    }
+    // A trap out of every player's reach that nobody set has no one to
+    // spring on: the look goes over the rest.
+    let traps = map
+        .objects
+        .traps_to_look_at(map.players.values().map(|p| p.cell));
+    debug_assert!(
+        map.objects
+            .trap_objects
+            .iter()
+            .filter(|g| traps.binary_search(g).is_err())
+            .all(|g| map
+                .objects
+                .traps
+                .get(g)
+                .is_none_or(|t| trap_target(map, *g, t).is_none())),
+        "{}: a trap the look leaves out has someone to spring on",
+        map.key
+    );
+    for g in traps {
         let Some(trap) = map.objects.traps.get(&g).cloned() else {
             continue;
         };
