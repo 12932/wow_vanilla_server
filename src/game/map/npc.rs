@@ -800,8 +800,28 @@ pub fn trainer_buy(map: &mut Map, player: Guid, npc: Guid, spell: u32) {
         guid: npc,
         id: spell,
     });
+    // The trainer's cast and the glow on its pupil, to all who see them
+    // (mangos's `HandleTrainerBuySpellOpcode`, its two kits of
+    // `SpellVisualKit.dbc`): others see a player being taught.
+    if let Some(frame) = crate::game::conn::encode(&SMSG_PLAY_SPELL_VISUAL {
+        guid: npc,
+        spell_art_kit: TRAINER_CAST_KIT,
+    }) {
+        map.send_to_observers(npc, &frame, false);
+    }
+    if let Some(frame) = crate::game::conn::encode(&SMSG_PLAY_SPELL_IMPACT {
+        guid: player,
+        spell_visual_kit: TRAINED_KIT,
+    }) {
+        map.send_to_observers(player, &frame, true);
+    }
     crate::game::map::spells::learn(map, player, learned);
 }
+
+/// The visual kits of a spell taught: the trainer's cast, and the glow on
+/// the player who learned it.
+pub const TRAINER_CAST_KIT: u32 = 0xB3;
+pub const TRAINED_KIT: u32 = 0x16A;
 
 /// Every spell `player`'s class trainers would teach them now, each as
 /// [`trainer_buy`] teaches it but free (`.character spells`): what their
