@@ -108,6 +108,8 @@ mod tests_chat_fanout;
 #[cfg(test)]
 mod tests_cities;
 #[cfg(test)]
+mod tests_class_scripts;
+#[cfg(test)]
 mod tests_client_emu;
 #[cfg(test)]
 mod tests_combat;

@@ -30,6 +30,7 @@ pub mod captured;
 pub mod charge;
 pub mod chat;
 pub mod cinematic;
+pub mod class_quests;
 pub mod combat;
 pub mod conditions;
 pub mod corpses;

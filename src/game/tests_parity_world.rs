@@ -3054,6 +3054,10 @@ async fn the_real_database_event_quests(shard: usize) {
         .iter()
         .flat_map(|(id, v)| v.iter().map(move |s| (s, *id)))
         .filter(|(s, _)| s.command == 7 && quests.contains(&s.datalong[0]))
+        // Body and Heart is walked on its own (`tests_class_scripts`): the
+        // Lunaclaw Spirit is no spawn but what Lunaclaw's death leaves, and
+        // a walk looking for entry 12144 finds a game object of that number.
+        .filter(|(s, _)| !matches!(s.datalong[0], 6001 | 6002))
         .map(|(s, id)| (s.datalong[0], id))
         .collect();
     gossip.sort();
@@ -3156,14 +3160,6 @@ const UNWALKED: &[(u32, &str)] = &[
         "Kharan's menus by the player's side: still broken or unmet",
     ),
     (4866, "Ragged John's option: still broken or unmet"),
-    (
-        6001,
-        "the Lunaclaw spirit shows no menu: still broken or unmet",
-    ),
-    (
-        6002,
-        "the Lunaclaw spirit shows no menu: still broken or unmet",
-    ),
 ];
 
 /// Where an escort's escortee is, for the walks: its creature and place.

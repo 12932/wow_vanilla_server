@@ -216,14 +216,16 @@ Thistle Tea, with these exceptions:
   - **Walked end to end:**
     - The Nightmare Manifests, Freedom for All Creatures, the Gizelton Caravan, The Great Masquerade and The Balance
       of Light and Shadow;
+    - the druids' Body and Heart (6001, 6002), as a player does it (`tests_class_scripts`): the dust at the Moonkin
+      Stone, Lunaclaw, its spirit's option, Bear Form of the trainer;
     - every escort and follower event quest, except Celebras's (7046, which needs Celebras the Cursed dead) and
       Ancient Spirit (4261, whose giver has no spawn);
-    - 84 of the 103 that the database raises by an area trigger, a gossip option or a start script.
-  - **Not walked, listed in `tests_parity_world::UNWALKED`** (the other 19):
+    - 84 of the other 101 that the database raises by an area trigger, a gossip option or a start script.
+  - **Not walked, listed in `tests_parity_world::UNWALKED`** (the other 17):
     - object gossip, and menus no spawned creature has;
     - Winter Veil's Metzen;
     - options that want an aura or item the walk doesn't give;
-    - 4001, 4866, 6001 and 6002, still to look at.
+    - 4001 and 4866, still to look at.
   - **Checked only for a source in reach:** the roughly 80 raised by a spell, a generic script, an EventAI or a
     waypoint script.
 - **Escorts.** The escort catalog leaves out its summons' own steps and their despawn kinds. 2078's follower starts on

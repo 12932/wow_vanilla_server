@@ -102,6 +102,8 @@ pub struct Runner {
     depth: u32,
     /// The once-a-fight run whose step is under way, if one is.
     once: Option<(ScriptTable, u32)>,
+    /// Whether the step under way is one of an EventAI event's actions.
+    direct: bool,
 }
 
 /// How deep scripts may start scripts at once (a relay, a step's script
@@ -165,6 +167,26 @@ pub fn start_checked(
     map.scripts.sweep();
 }
 
+/// Start script `id` of `table` at the map's next look at its scripts,
+/// none of it now.
+fn queue(map: &mut Map, table: ScriptTable, id: u32, source: Guid, target: Guid) {
+    if id == 0 || !map.realm.data.scripts.table(table).contains_key(&id) {
+        return;
+    }
+    let now = map.now;
+    map.scripts.runs.push(Run {
+        table,
+        id,
+        next: 0,
+        started: now,
+        source,
+        target,
+        checked: None,
+        direct: false,
+        once: false,
+    });
+}
+
 /// Run what is due of every script.
 pub fn update(map: &mut Map) {
     if map.scripts.runs.is_empty() {
@@ -173,6 +195,7 @@ pub fn update(map: &mut Map) {
     // The top of the map's update: no step is under way (one a panic cut
     // short is over).
     map.scripts.depth = 1;
+    map.scripts.direct = false;
     let mut i = 0;
     while i < map.scripts.runs.len() {
         advance(map, i);
@@ -223,8 +246,10 @@ fn advance(map: &mut Map, i: usize) {
             &mut map.scripts.once,
             run.once.then_some((run.table, run.id)),
         );
+        let direct = std::mem::replace(&mut map.scripts.direct, run.direct);
         let ok = execute(map, step, run.source, run.target);
         map.scripts.once = outer;
+        map.scripts.direct = direct;
         if !ok && let Some(r) = map.scripts.runs.get_mut(i) {
             r.next = usize::MAX;
             if let Some((g, event)) = r.checked {
@@ -2026,10 +2051,18 @@ fn command(map: &mut Map, step: &ScriptStep, source: Guid, target: Guid) -> bool
             crate::game::map::instance_script::set_data(map, d1, d2, d3);
             true
         }
-        // Start one of up to four generic scripts, by chance.
+        // Start one of up to four generic scripts, by chance. One an
+        // EventAI event's action starts is queued, as mangos queues every
+        // script (`Map::ScriptsStart`): what it does, the other events of
+        // the same moment don't see. Taskmaster Fizzule's first flare sets
+        // his phase so, and it takes a second flare to make him a friend.
         39 => {
             if let Some(script) = choose_script(step) {
-                start(map, ScriptTable::Generic, script, source, target);
+                if map.scripts.direct {
+                    queue(map, ScriptTable::Generic, script, source, target);
+                } else {
+                    start(map, ScriptTable::Generic, script, source, target);
+                }
             }
             true
         }

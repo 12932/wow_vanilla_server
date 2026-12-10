@@ -33,6 +33,7 @@ const GROUPS: u32 = 4404;
 const RANDOM: u32 = 4405;
 const NEVER: u32 = 4406;
 const DIRECT: u32 = 4407;
+const QUEUED: u32 = 4408;
 
 /// An instant spell of 20 mana, on its caster.
 const ZAP: u32 = 96_100;
@@ -51,6 +52,7 @@ const S_SWAP_INITIAL: u32 = 10;
 const S_SWAP_INITIAL_ON: u32 = 11;
 const S_SWAP_FINAL: u32 = 12;
 const S_SWAP_FINAL_ON: u32 = 13;
+const S_PHASE_1: u32 = 14;
 
 /// The EventAI scripts: a cast that ends its script when it fails, the
 /// same that doesn't, the cast then phase 1, phase 2, phase 2 five
@@ -60,6 +62,7 @@ const A_CAST_ON: u32 = 101;
 const A_CAST_PHASE: u32 = 102;
 const A_PHASE_2: u32 = 103;
 const A_LATE_PHASE: u32 = 104;
+const A_START_PHASE_1: u32 = 105;
 
 /// The source of entry 999: never met.
 const NOT_999: u32 = 20;
@@ -203,6 +206,7 @@ fn data() -> GameData {
             ],
         ),
         (S_CHILD, vec![cast_step(true), phase_step(1)]),
+        (S_PHASE_1, vec![phase_step(1)]),
     ];
     // A step's unit, condition or swap not found: its script ends only
     // with the abort flag.
@@ -242,6 +246,14 @@ fn data() -> GameData {
         (A_CAST_PHASE, vec![cast_step(true), phase_step(1)]),
         (A_PHASE_2, vec![phase_step(2)]),
         (A_LATE_PHASE, vec![delayed(phase_step(2), 5000)]),
+        (
+            A_START_PHASE_1,
+            vec![ScriptStep {
+                command: 39,
+                datalong: [S_PHASE_1, 0, 0, 0],
+                ..Default::default()
+            }],
+        ),
     ] {
         s.ai_scripts.insert(id, steps);
     }
@@ -272,8 +284,27 @@ fn data() -> GameData {
             }],
         );
     }
+    // One event for phase 0, whose action starts a script that sets phase
+    // 1, and one for phase 1.
+    s.ai_events.insert(
+        QUEUED,
+        vec![
+            AiEvent {
+                id: QUEUED,
+                creature: QUEUED,
+                inverse_phase_mask: !1,
+                ..timer(0, [A_START_PHASE_1, 0, 0])
+            },
+            AiEvent {
+                id: QUEUED + 1,
+                creature: QUEUED,
+                inverse_phase_mask: !2,
+                ..timer(0, [A_PHASE_2, 0, 0])
+            },
+        ],
+    );
     let entries = [
-        CASTER, ONE_SHOT, UNCHECKED, UNABORTED, GROUPS, RANDOM, NEVER, DIRECT,
+        CASTER, ONE_SHOT, UNCHECKED, UNABORTED, GROUPS, RANDOM, NEVER, DIRECT, QUEUED,
     ];
     let mut spawns = Vec::new();
     for (i, entry) in entries.into_iter().enumerate() {
@@ -307,7 +338,7 @@ async fn setup() -> (std::sync::Arc<crate::game::Realm>, Client, Guid, MapHandle
 /// The creature of `entry` (the `n`th spawn).
 fn mob(entry: u32) -> Guid {
     let n = [
-        CASTER, ONE_SHOT, UNCHECKED, UNABORTED, GROUPS, RANDOM, NEVER, DIRECT,
+        CASTER, ONE_SHOT, UNCHECKED, UNABORTED, GROUPS, RANDOM, NEVER, DIRECT, QUEUED,
     ]
     .iter()
     .position(|e| *e == entry)
@@ -523,4 +554,33 @@ async fn a_checked_event_whose_actions_fail_fires_again_until_they_succeed() {
         "a missed chance spends it, casting nothing"
     );
     assert_eq!(direct, 2, "its step at once");
+}
+
+/// A script an event's action starts (command 39) is queued for the map's
+/// next look at its scripts, as mangos's `ScriptsStart` queues it: the
+/// phase it sets, the event after it in the same tick doesn't see. So a
+/// creature takes two of something, one for each event (Taskmaster
+/// Fizzule's flares).
+#[tokio::test]
+async fn a_script_an_events_action_starts_waits_for_the_maps_scripts() {
+    let (_realm, _a, _me, map) = setup().await;
+    let out = map
+        .query(move |m| {
+            let queued = mob(QUEUED);
+            let t0 = m.now;
+            event_ai::tick(m, queued);
+            let fired = (phase(m, queued), waiting(m, queued));
+            scripts::update(m);
+            let run = (phase(m, queued), waiting(m, queued));
+            m.now = t0 + Duration::from_millis(1000);
+            event_ai::tick(m, queued);
+            (fired, run, phase(m, queued))
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        out,
+        ((0, 1), (1, 0), 2),
+        "phase 0 as its event fires, 1 once the script has run, 2 at the next tick"
+    );
 }

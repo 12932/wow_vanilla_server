@@ -1987,7 +1987,7 @@ dependencies = [
 
 [[package]]
 name = "wow_vanilla_server"
-version = "0.1.164"
+version = "0.1.165"
 dependencies = [
  "ahash",
  "chrono",

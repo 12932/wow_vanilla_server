@@ -1222,6 +1222,18 @@ pub fn use_goober(map: &mut Map, player: Guid, object: Guid) -> bool {
     true
 }
 
+/// A quest object whose lock a spell opened goes off as one used by hand
+/// does, from where the spell reached it (mangos's `SendLoot`, which for
+/// a goober is `Use` and no more).
+pub fn goober_unlocked(map: &mut Map, player: Guid, object: Guid) {
+    let Some(t) = template(map, object) else {
+        return;
+    };
+    if requirement_met(map, object) && prepare_use(map, player, object) {
+        goober(map, player, object, &t, false);
+    }
+}
+
 /// A player using an object by hand comes off their mount, but at a trap
 /// or an object one may use mounted: a mailbox, or a quest giver, page,
 /// quest object or spell caster whose template says so (mangos's

@@ -2377,6 +2377,7 @@ fn land(
     }
     class_scripts::landed(map, caster, aim, s);
     crate::game::map::event_ai::spell_hit(map, aim, caster, s.id, s.school_mask());
+    crate::game::map::class_quests::spell_hit(map, aim, s);
     // A script for the spell, and the events it sends.
     for (i, e) in s.effects.iter().enumerate() {
         if !effects[i] {

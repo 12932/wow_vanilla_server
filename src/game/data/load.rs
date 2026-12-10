@@ -321,6 +321,7 @@ pub fn load(dir: &Path) -> GameData {
             crate::game::wind_stones::install(&mut data);
             crate::game::map::ubrs_stadium::install(&mut data);
             crate::game::map::bwl::install(&mut data);
+            crate::game::map::class_quests::install(&mut data);
         }
         // Alterac Valley's NPCs as the battleground drives them, over the
         // general import.
