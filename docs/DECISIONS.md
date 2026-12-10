@@ -2251,4 +2251,46 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        spawned at its levels and casting what its own spell list has).
      - **Not done**: no run of bots against it, so the deaths at the Initiates are not measured again.
 
+113. **The map's loop when it is late, and at a speed above 1** (2026-12-10; `perf/c`, from the ask to make a
+     40-bot run go at `--speed 50`: "the tick's scheduling at speed ... if something here should change, change it
+     and record it as a decision"). Two changes of timing, both only for a map that is late or a world that is sped
+     up; a map on time at speed 1 does what it did.
+     - **A late map reads its mailbox between its updates** (`map::update_first`, in `run`). The loop's `select!`
+       is biased to the ticker, so that a burst of events (`EVENT_BURST`, 20 ms) can't put an update off twice. But
+       a map whose update takes longer than its interval has an update due at every look, and took it every time:
+       its mailbox was never read while it stayed late. Measured on master at `--speed 50` (interval 1 ms of the
+       machine's, a continent's update 1.5 to 2.6 ms): 19,601 packets waiting, 33,767 of 36,118 casts refused, 161
+       placements failed and tried again, the bots at level 2.1 where a speed of 25 has them at 3.9. Now the
+       mailbox has one burst after each update, when it has anything, before the next update due: a client's
+       packet waits one update at most. The cost is the late map's: its updates are a burst further apart (at most
+       20 ms each). Measured after, the same run at `--speed 50` with 64.5% of its updates still late (the other
+       packages' scans not yet in): 74 packets waiting at most, 1,421 of 8,975 casts refused, the bots at level
+       3.88 against 3.85 at a speed of 25. **Alternative
+       kept open**: leave the bias whole and rely on the update being cheap (it now is, see docs/PERFORMANCE.md);
+       I took the guarantee, since a spike (a crowd's arrival, a slow tile) is when the mailbox matters most.
+       (On an idle runtime tokio sees a tick past its time a moment late and the mailbox got in by that chance,
+       which is why no test had shown it; a server with sockets busy keeps its timers current.)
+     - **The broadcast window is counted on the world's clock** (`conn::Cork::park`). A parked cork's time was the
+       machine's (`Instant::now`), and the map waited for it on the world's (`clock::sleep_until`): at any speed but
+       1 the world's clock is ahead by the whole run, so the window (`[network] broadcast_batch_ms`, 10 to 40 ms)
+       was over before it began and every burst of movement was pushed at once. Now the window is what the key
+       says, in the world's time, at any speed: at a speed of 25 or more it is shorter than tokio's millisecond, so
+       movement goes on at the next update or the next event that isn't movement, a push a client an update where
+       there were several. No key changed. **Alternative**: leave it (a sped-up world relays movement at once, a
+       real one batches it): rejected, a load test should see the batching a real server does.
+     - **Not changed, and why**: the ticker stays tokio's `interval` with `MissedTickBehavior::Delay`. tokio only
+       calls a tick missed when it is more than 5 ms of the machine's late; under that, the next tick keeps its
+       place, so a late map catches up with updates back to back (at a speed of 25, up to two and a half; at 50,
+       five), and past it the missed ticks are dropped. That 5 ms can't be scaled with the speed: tokio's timers
+       are a millisecond coarse, and a tolerance under that would call every tick late and halve the update rate.
+       `MOST_SPEED` stays 50 (an interval of 1 ms, the timer's grain). `EVENT_BURST`, the visibility budget
+       (`refresh_budget_ms`, 10 ms) and the window's thresholds are the world's time already and stay.
+     - **Beside these, an order and no time**: the update's look at traps (`objects::update`) takes those a
+       player is in reach of (and those someone set) by guid; it took every trap of the map in a hash set's order,
+       another each time the server started. What a trap does and when is the same; which of two traps sprung in
+       one update goes first is now the same every run.
+     - Tests: `tests_mailbox::a_late_map_still_reads_its_mailbox` (every update two intervals long, the runtime's
+       timers kept current: it timed out before), `map::corking_tests::an_update_due_goes_first_but_for_the_mailboxs_turn`,
+       `conn::tests::a_parked_corks_time_is_the_worlds` (the world at ten times real time).
+
 ## Left for later, and why

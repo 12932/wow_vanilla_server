@@ -330,3 +330,79 @@ async fn the_memory_guard_holds_the_clients_back_until_it_lets_go() {
         a.drain();
     }
 }
+
+/// A map whose every update takes longer than its interval always has one
+/// due. It reads its mailbox all the same, a burst after each update
+/// (`map::update_first`): before, the update due went first every time,
+/// and what was sent to the map (a client's packets, a call) waited for as
+/// long as it was late. And its updates go on: the mailbox has its turn,
+/// not the map.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_late_map_still_reads_its_mailbox() {
+    let realm = realm(64);
+    let mut a = Client::connect(&realm, "ALICE");
+    let ga = a.enter("Alice", Race::Human, Class::Warrior).await;
+    let map = realm.registry.online(ga).expect("online").map();
+    // The runtime's timers kept to the millisecond, as a busy server's
+    // sockets keep them: an update's tick past its time is seen to be at
+    // once. (On an idle runtime it is seen a moment later, and the mailbox
+    // got in before it by that chance.)
+    let busy = tokio::spawn(async {
+        loop {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    });
+    map.query(|m| m.faults.arm("a slow update", u32::MAX))
+        .await
+        .expect("the map answers");
+    let updates = || async {
+        tokio::time::timeout(Duration::from_secs(5), map.query(|m| m.stats.updates))
+            .await
+            .expect("a map with an update always due answers")
+            .expect("the map answers")
+    };
+    // Each slow update is two intervals: once two have run since the
+    // fault was armed, one has been due at every look.
+    let first = updates().await;
+    let deadline = tokio::time::Instant::now() + harness::WAIT;
+    loop {
+        let now = updates().await;
+        if now >= first + 5 {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "its updates go on: {first} then {now}"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // A client's packet is handled too, between two updates.
+    let at = map
+        .query(move |m| m.players[&ga].position())
+        .await
+        .expect("the map answers");
+    a.send(MSG_MOVE_HEARTBEAT_Client {
+        info: info(at, 1.0, true),
+    })
+    .await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let x = map
+            .query(move |m| m.players[&ga].position().x)
+            .await
+            .expect("the map answers");
+        if (x - (at.x + 1.0)).abs() < 0.01 {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "her heartbeat never taken: at {x}, from {}",
+            at.x
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    map.query(|m| m.faults.disarm("a slow update"))
+        .await
+        .expect("the map answers");
+    busy.abort();
+}

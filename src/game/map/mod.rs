@@ -420,6 +420,20 @@ pub const UPDATE_INTERVAL: Duration = Duration::from_millis(50);
 /// The most a burst of events runs before the map looks at its ticker
 /// again (`run`): an update is due every [`UPDATE_INTERVAL`].
 pub const EVENT_BURST: Duration = Duration::from_millis(20);
+
+/// Whether the map's loop takes an update that is due before the events
+/// waiting (`run`): it does, but for once after each update, when the
+/// mailbox has something (`events_turn`). An update due goes first so that
+/// a burst's cap is worth something; but a map whose updates each take
+/// longer than their interval always has one due, and going first every
+/// time it never read its mailbox: at a speed of 50 (an interval of one
+/// real millisecond) a continent's update of 1.5 ms left 19,000 packets
+/// waiting, its players' casts answered seconds late or not at all. So a
+/// client's packet waits one update at most, and a late map gives a burst
+/// (up to [`EVENT_BURST`]) of its time between updates to its mailbox.
+fn update_first(events_turn: bool, mailbox: usize) -> bool {
+    !(events_turn && mailbox > 0)
+}
 /// How long a client has to acknowledge a teleport before its movement is
 /// heeded again.
 const TELEPORT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -1082,6 +1096,9 @@ async fn run(mut map: Map, mut rx: mpsc::UnboundedReceiver<MapEvent>) {
     // next (`[network] broadcast_batch_ms`): pushed at the update, at an
     // event that isn't a movement packet, or once it has waited so long.
     let mut parked: Option<crate::game::conn::Parked> = None;
+    // An update has run and no burst of events since: the mailbox's turn,
+    // if it has anything (`update_first`).
+    let mut events_turn = false;
     loop {
         let flush_at = parked
             .as_ref()
@@ -1090,8 +1107,11 @@ async fn run(mut map: Map, mut rx: mpsc::UnboundedReceiver<MapEvent>) {
             // An update due runs before the next burst of events: the
             // burst's cap (`EVENT_BURST`) is only worth anything if the
             // ticker wins when both are ready (unbiased, it was a coin).
+            // But for the burst after each update, which a late map owes
+            // its mailbox.
             biased;
-            _ = ticker.tick() => {
+            _ = ticker.tick(), if update_first(events_turn, rx.len()) => {
+                events_turn = true;
                 let began = crate::clock::now();
                 // What the update sends each client goes in one push at its
                 // end.
@@ -1143,6 +1163,7 @@ async fn run(mut map: Map, mut rx: mpsc::UnboundedReceiver<MapEvent>) {
             }
             event = rx.recv() => {
                 let Some(event) = event else { break };
+                events_turn = false;
                 map.now = crate::clock::now();
                 let burst = map.now;
                 let sampled = crate::game::stats::on().then_some(map.now);
@@ -2155,6 +2176,12 @@ impl Map {
         let started = crate::clock::now();
         self.now = started;
         self.stats.updates += 1;
+        // A test's update that takes two of its intervals, so that one is
+        // always due.
+        #[cfg(test)]
+        if self.faults.any() && self.faults.refuses("a slow update") {
+            std::thread::sleep(crate::clock::real(UPDATE_INTERVAL * 2));
+        }
         // A reload's settings, if there was one: one atomic load, and the
         // lock only after a reload.
         let generation = self.realm.config_generation();
@@ -3434,6 +3461,18 @@ pub fn packet_name(m: &ClientOpcodeMessage) -> &'static str {
 #[cfg(test)]
 mod corking_tests {
     use super::*;
+
+    /// An update due goes before the events waiting, but for once after
+    /// each update, when there are any: a map always late reads its
+    /// mailbox between its updates, and one with nothing waiting never
+    /// puts an update off.
+    #[test]
+    fn an_update_due_goes_first_but_for_the_mailboxs_turn() {
+        assert!(update_first(false, 0));
+        assert!(update_first(false, 300), "a burst was taken since the last update");
+        assert!(update_first(true, 0), "nothing waits");
+        assert!(!update_first(true, 1), "the mailbox's turn");
+    }
 
     /// A heartbeat that came through its session's slot runs corked, as
     /// the movement packets do: uncorked, a crowd's heartbeats went to
