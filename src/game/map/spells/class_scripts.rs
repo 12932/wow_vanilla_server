@@ -532,6 +532,7 @@ fn id_dummy(map: &mut Map, caster: Guid, target: Guid, s: &SpellTemplate) -> boo
         }
         28006 => cast_triggered(map, caster, 29296, Some(target)),
         28345 => cast_triggered(map, caster, 28281, Some(target)),
+        _ if crate::game::map::class_quests::dummy(map, target, s) => {}
         _ => return false,
     }
     true

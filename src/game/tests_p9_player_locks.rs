@@ -609,6 +609,81 @@ async fn a_gate_opened_by_its_lock_shuts_again_after_its_time() {
     assert_eq!(back, 1, "to how it spawned");
 }
 
+/// A quest object behind the chest's lock, and the quest that wants it
+/// used: its number is that of the chest's loot.
+const STRONGBOX: u32 = 180_953;
+const PLUNDER: u32 = 60;
+
+fn strongbox() -> Guid {
+    guid::game_object(STRONGBOX, 804)
+}
+
+fn data_with_a_locked_quest_object() -> GameData {
+    let mut d = data();
+    let mut t = GameObjectTemplate {
+        entry: STRONGBOX,
+        kind: 10,
+        display_id: 1,
+        name: "Strongbox".into(),
+        size: 1.0,
+        ..Default::default()
+    };
+    (t.data[0], t.data[1]) = (47, PLUNDER);
+    d.gameobject_templates.insert(STRONGBOX, t);
+    d.gameobject_spawns
+        .get_mut(&0)
+        .unwrap()
+        .push(GameObjectSpawn {
+            guid: 804,
+            entry: STRONGBOX,
+            map: 0,
+            x: START.0 + 1.0,
+            y: START.1 - 1.5,
+            z: START.2,
+            state: 1,
+            respawn_min: 60,
+            ..Default::default()
+        });
+    d.npc.quests.insert(
+        PLUNDER,
+        crate::game::data::npc::Quest {
+            id: PLUNDER,
+            title: "Plunder".into(),
+            min_level: 1,
+            level: 1,
+            required_kills: [(-(STRONGBOX as i32), 1), (0, 0), (0, 0), (0, 0)],
+            ..Default::default()
+        },
+    );
+    d
+}
+
+/// mangos's `SendLoot`: a quest object whose lock a spell opens is used as
+/// one used by hand, and nothing more. Its second data field is its quest,
+/// where a chest's is its loot, so it shows no loot window; to one not on
+/// its quest it does nothing, and for one on it, it counts.
+#[tokio::test]
+async fn a_quest_object_opened_by_its_lock_is_used_not_looted() {
+    let realm = harness::realm_with(data_with_a_locked_quest_object());
+    let (_a, g, map) = setup(&realm, "A", "Alice").await;
+    let open = move |m: &mut Map| {
+        cast(m, g, OPEN, object(strongbox()), None);
+        let p = &m.players[&g];
+        let used = p
+            .journal
+            .slot_of(PLUNDER)
+            .map(|s| p.journal.log[s].kills[0]);
+        (p.looting, used)
+    };
+    assert_eq!(on(&map, open).await, (None, None), "not on its quest");
+    let on_it = on(&map, move |m| {
+        crate::game::tests_p3_entity::take_quest(m, g, PLUNDER);
+        open(m)
+    })
+    .await;
+    assert_eq!(on_it, (None, Some(1)), "on its quest: used, not looted");
+}
+
 /// Thistle Tea's "does not create a bobber when launch requirements
 /// fail": a line that may be cast only indoors, cast outdoors, is refused
 /// with no bobber, no spot and no channel.

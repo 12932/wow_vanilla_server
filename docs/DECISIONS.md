@@ -2572,5 +2572,117 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        `the_routes_taming_quests_are_walked`, `the_routes_summoned_targets_are_walked` and
        `the_routes_escorts_and_stands_are_walked`; `the_demon_seed` and `vorsha_the_lasher` failed before the two
        changes and pass with them.
+113. **A quest object opened by its lock is used, not looted** (2026-12-10; `feat/quests-fixes`, from the bots'
+     route: Plundering the Plunderers, 2381, could not be done). The Jewel of the Southsea (123462) is a quest
+     object (a goober) behind a lock that takes Lockpicking, so a rogue casts Pick Lock at it. wvs sent whatever
+     a cast opened to a loot window, and read the Jewel's second data field, its quest (2381), as a loot table:
+     its event ran and Polly came, with an empty loot window open on the Jewel.
+     - **The rule is vmangos's**, `Spell::SendLoot` (`src/game/Spells/SpellEffects.cpp`, its development branch,
+       read in the source): a door, a button, a quest giver, a spell focus and a goober are `Use`d and no more;
+       only a chest goes on to its loot. `GameObject::Use` for a goober (read too) goes off, with a quest, only
+       for one who is on it: its event, its spell, its linked trap, its time in use.
+     - **Where**: `professions::opened` hands a goober to `objects::goober_unlocked`, which is the use by hand
+       (`use_goober`) without its reach: the spell had its own.
+     - **What it changes**: every goober with a lock, opened by a cast: 171 templates, 74 of them with a quest
+       (lock 43 on 71, 99 on 18, 93 on 16). No loot window; for one with a quest, nothing unless the caster is on
+       it. A battleground's banners are taken before this, as they were.
+     - Tests: `tests_p9_player_locks::a_quest_object_opened_by_its_lock_is_used_not_looted` (a goober whose quest
+       has the number of a chest's loot table: no window, and the quest counts it only for one who has it); the
+       walk of 2381 below.
+     - **Not done**: a goober with a lock is still used by hand whatever its lock, as vmangos uses it
+       (`PlayerCanUse` looks at a door's lock alone).
+
+114. **Polly eats the E.C.A.C.** (2026-12-10; `feat/quests-fixes`, the same quest). The Jewel's event brings Polly
+     (7167, level 50) five seconds on, and the rogue feeds her the E.C.A.C. (7970): spell 9976, a dummy at Polly
+     alone (`spell_script_target`). wvs had nothing for it. What made a Polly Jr. here was Polly's EventAI row
+     (716702, Summon Polly Jr. as a fight starts), Polly staying: a level 50 on a rogue of 16.
+     - **Now** (`map/class_quests.rs`, `dummy`): Polly casts Summon Polly Jr. (9998) and is gone; the Jr. (7168,
+       level 18) is fought, and has the Southsea Treasure (7968).
+     - **This is not vmangos's, which has nothing for it**: it names `npc_polly` on 7168 and has no such script,
+       nor 9976 or 9998 anywhere in its zone and world scripts (48 files), its spell scripts, `SpellEffects.cpp`
+       or `Spell.cpp`, on development and on master; `spell_scripts` has no row. What is here is the mangos
+       core's dummy for 9976 **as I remember it** (the target casts 9998 on itself and despawns 100 ms on), not
+       read: the one source I was let to fetch is vmangos. Here she goes at once.
+     - **Polly's EventAI rows are dropped as the data loads** (`class_quests::install`): 716701 (Stealth, out of
+       a fight) and 716702. vmangos never runs them: her template names no AI, and its `CreatureAISelector` and
+       `CreatureEventAI` (read) give EventAI only to a template whose `ai_name` is `EventAI`. wvs runs any
+       creature's rows. **Nineteen more templates have rows and no AI name** (1892, 1893, 1896, 3284, 3285, 3385,
+       6047, 6066, 8545, 8898, 11064, 11340, 11746, 12143, 13152, 15386, 15461, 15462, 16390) and still run them
+       here: a rule for all (no rows without the name) would be vmangos's, and changes each of those; not taken
+       unasked.
+     - Test, extended, on the real data, as a plain player and no game master (a game master's casts ask for no
+       reagent and no tool, and the quest turns on both; undying all the same, by `.god`'s flag, and rested
+       before each cast):
+       `tests_class_scripts::a_horde_rogue_plunders_the_plunderers` (an orc rogue of 16: the quest of Wrenix, the
+       E.C.A.C. and the Thieves' Tools of his apparatus, Pick Lock at the Jewel, no loot window and no Jr. yet,
+       the E.C.A.C. at Polly, one Jr. and no Polly, the treasure off the Jr., Wrenix's ten Thistle Teas). Wrenix
+       gives nothing for thirteen seconds after the quest is taken (its start script takes his quest giver
+       flag): the data's, and a bot back sooner waits.
+
+115. **Mission: Possible But Not Probable, the tower's moves** (2026-12-10; `feat/quests-fixes`, from the bots'
+     route: 2478 could not be done). vmangos's `npc_mission_possible_but_not_probable`
+     (`scripts/kalimdor/the_barrens/the_barrens.cpp`, read in the source) is one `SpellHit` on four templates:
+     hit by a rogue's move, the creature casts a spell on itself.
+     - Mutated Venture Co. Drone (7310), Garrote or Ambush: Juggler Vein Rupture (10265), which kills it.
+     - Venture Co. Patroller (7308), Rupture: Lung Puncture (10266), 260 two seconds on, once: the aura lasts 2
+       to 22 seconds, the 20 more by a player's combo points (vmangos's `SpellEntry::CalculateDuration`, read),
+       and a creature casts it. 561 to 291 in the walk, a tick of the Rupture with it.
+     - Venture Co. Lookout (7307), Eviscerate: Slush (10267), 150 and its shape.
+     - Grand Foreman Puzik Gallywix (7288), Ambush: Decimate (10268), 800 and half his attack speed. The 800 is
+       physical and his armor takes its part: 1,815 to 1,174 in the walk, the Ambush with it.
+     - None of the four but the drone dies of it: the rest is a fight.
+     - **As vmangos tells the moves**: by the spell's family (8, the rogue's) and any of the move's family flags
+       (`IsFitToFamily`; Garrote `0x100`, Ambush `0x200`, Eviscerate `0x20000`, Rupture `0x100000`, from its
+       `SpellClassMask.h`), every rank. The cast is `DoCastSpellIfCan`'s: a script's cast with no flags
+       (`scripts::cast`).
+     - **Where**: `class_quests::spell_hit`, from `spells::land` beside EventAI's own spell hit: a spell that
+       landed, after its damage, as vmangos calls `SpellHit` past its miss check and its damage (`Spell.cpp`,
+       read).
+     - **Not vmangos's to the tick**: there the cast is the creature's own, not triggered, and goes off at the
+       creature's next update (`Creature::TryToCast`, `Spell::ShouldExecuteCastInstantly`, read). Here an instant
+       cast goes off as it is asked for, inside the rogue's spell.
+     - **A Garrote on a drone nobody has hurt kills it for nobody**: only damage taps (vmangos's
+       `Unit::DealDamage`, and wvs's `tap::damaged`), and a Garrote deals none as it lands, so the drone dies
+       untapped: no count for the quest, no loot, no XP. Seen in a run of the walk. vmangos reads the same
+       (`Unit::Kill` finds no loot recipient and rewards no one) unless the rogue's first white swing lands in
+       the update between, which I could not run vmangos to see. An Ambush hurts first, and its kill counts;
+       the bots' guide says Ambush, and the walk does as it says. Yours to say if the move itself should tap.
+
+116. **A script that an EventAI action starts waits for the map's scripts** (2026-12-10; `feat/quests-fixes`,
+     the same quest). Taskmaster Fizzule (7233) is an enemy until two flares and a salute. His first event (hit
+     by the Flare Gun's spell in phase 0) sets his immunity and starts generic script 723301, which sets phase
+     1; his second (the same spell, in phase 1) makes him a friend. wvs ran the started script inside the
+     action, so the second event, next in the same hit, found phase 1: one flare did both.
+     - **The rule is vmangos's**, `Map::ScriptsStart` (`src/game/Maps/Map.cpp`, read): a started script is put
+       on the map's schedule and run by `ScriptsProcess` at the map's update, never inside the caller. An
+       EventAI action's own steps run at once (`ScriptCommandStartDirect`), so its command 39 queues.
+     - **Where**: `scripts::execute`'s command 39, for a step of an EventAI action (`Runner::direct`): the run
+       is added and not advanced (`scripts::queue`); the map's `scripts::update` runs it, in the same update if
+       the spell landed in it, else the next.
+     - **What it changes**: 178 action steps of 133 creatures start a script so; each now runs it up to one
+       update later. **Not changed**: a script started from another script, or by a handler, still runs its
+       first steps at once and inside its starter, where vmangos would queue those too. I have not looked for
+       data that depends on that order.
+     - Tests: `tests_p3_ai_scripts::a_script_an_events_action_starts_waits_for_the_maps_scripts` (two events, one
+       for each phase: phase 0 as the first fires, 1 after the scripts' update, 2 at the next tick); extended,
+       on the real data, as a plain player,
+       `tests_class_scripts::a_horde_rogue_does_the_mission_possible_but_not_probable` (a troll rogue of 20: Deep
+       Cover of Shenthul, one flare and Fizzule immune and no friend, the second and a friend, the salute and
+       his quests, the Tower Key picked from Silixiz's pocket, each drone dead of an Ambush, the patrollers of
+       their lungs, the lookouts turned to slush, Gallywix decimated and his head taken, his lockbox picked,
+       Shenthul's reward).
+
+117. **Body and Heart was never broken; its walk was** (2026-12-10; `feat/quests-fixes`, from the bots' route:
+     6001 and 6002 stood among the unwalked quests, "the Lunaclaw Spirit shows no gossip menu"). The Lunaclaw
+     Spirit (creature 12144) has no spawn: it is what Lunaclaw's death leaves. The walk of every gossip script
+     looks for a spawn of the entry and found a game object numbered 12144 (a Twilight Tome), which has no menu.
+     Played, the quest works: the dust at the Moonkin Stone, Lunaclaw, its spirit's one option, the quest
+     complete, and Bear Form of the turn-in.
+     - Tests, extended, on the real data, as plain players:
+       `tests_class_scripts::a_tauren_druid_faces_lunaclaw_and_learns_bear_form` (6002) and
+       `a_night_elf_druid_faces_lunaclaw_and_learns_bear_form` (6001). The two are out of the gossip walk
+       (`tests_parity_world`) and off its `UNWALKED`, which is 17 long.
+     - **Not done**: the walk still takes an object for a creature of the same number where a creature has no
+       spawn; no other quest of its list is caught by it that I know of.
 
 ## Left for later, and why
