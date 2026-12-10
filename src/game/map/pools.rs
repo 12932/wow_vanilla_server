@@ -262,6 +262,134 @@ impl Selection {
     }
 }
 
+/// The odds each of a pool's candidates is among its picks, as [`choose`]
+/// picks them: with a limit over one, evenly; with one, the chanced by
+/// their chances of a roll of 100, in order, and the rest evenly over what
+/// the roll leaves.
+fn odds(candidates: &[(Member, f32)], limit: usize) -> Vec<f64> {
+    let n = candidates.len();
+    if limit > 1 {
+        return vec![(limit as f64 / n as f64).min(1.0); n];
+    }
+    let mut out = vec![0.0; n];
+    let mut rolled = 0.0f64;
+    for (k, (_, c)) in candidates.iter().enumerate() {
+        if *c > 0.0 {
+            let upto = (rolled + f64::from(*c)).min(100.0);
+            out[k] = (upto - rolled) / 100.0;
+            rolled = upto;
+        }
+    }
+    let equal = candidates.iter().filter(|(_, c)| *c <= 0.0).count();
+    if equal > 0 {
+        let each = (100.0 - rolled) / 100.0 / equal as f64;
+        for (k, (_, c)) in candidates.iter().enumerate() {
+            if *c <= 0.0 {
+                out[k] = each;
+            }
+        }
+    }
+    out
+}
+
+/// What `pool` may pick of what is available, as [`choose`] sees it.
+fn candidates(s: &ScriptData, pool: u32, avail: &AHashSet<Member>) -> Vec<(Member, f32)> {
+    members(s, pool)
+        .into_iter()
+        .filter(|(m, _)| available(s, *m, avail, 0))
+        .collect()
+}
+
+/// The share of the time each spawn under `pool` is up, `pool` itself
+/// picked `share` of the time: added to `out`.
+fn spread(
+    s: &ScriptData,
+    pool: u32,
+    avail: &AHashSet<Member>,
+    share: f64,
+    depth: u32,
+    out: &mut AHashMap<Member, f64>,
+) {
+    if depth > DEPTH {
+        return;
+    }
+    let candidates = candidates(s, pool, avail);
+    let odds = odds(&candidates, limit(s, pool));
+    for ((m, _), q) in candidates.iter().zip(odds) {
+        match m {
+            Member::Pool(child) => spread(s, *child, avail, share * q, depth + 1, out),
+            spawn => *out.entry(*spawn).or_default() += share * q,
+        }
+    }
+}
+
+/// The most spawns `pool` has up at once: its limit of its members, a
+/// pool among them counting its own most.
+fn most(s: &ScriptData, pool: u32, avail: &AHashSet<Member>, depth: u32) -> usize {
+    if depth > DEPTH {
+        return 0;
+    }
+    let mut each: Vec<usize> = candidates(s, pool, avail)
+        .into_iter()
+        .map(|(m, _)| match m {
+            Member::Pool(child) => most(s, child, avail, depth + 1),
+            _ => 1,
+        })
+        .collect();
+    each.sort_unstable_by(|a, b| b.cmp(a));
+    each.into_iter().take(limit(s, pool)).sum()
+}
+
+/// What a map's pools keep up of their spawns, for a count of what stands
+/// at once (hyperspawn's census): a pool of fifty chests that keeps nine up
+/// is nine chests to those who wait on them, not fifty.
+#[derive(Debug, Default)]
+pub struct Upkeep {
+    /// Each spawn a pool here may pick: its root pool, and the share of
+    /// the time it is up.
+    spawns: AHashMap<Member, (u32, f64)>,
+    /// The most spawns each root pool here has up at once.
+    most: AHashMap<u32, usize>,
+}
+
+impl Upkeep {
+    /// As the map's pools stand: each root's picks from what the events on
+    /// let it pick.
+    pub fn of(map: &Map) -> Self {
+        let s = &map.realm.data.scripts;
+        let mut out = Self::default();
+        for (root, state) in &map.pools {
+            let mut shares = AHashMap::new();
+            spread(s, *root, &state.available, 1.0, 0, &mut shares);
+            out.spawns
+                .extend(shares.into_iter().map(|(m, share)| (m, (*root, share))));
+            out.most.insert(*root, most(s, *root, &state.available, 0));
+        }
+        out
+    }
+
+    /// The share of the time spawn `m` is up: 1 for one in no pool (or in
+    /// one this map doesn't pick for), none for one its pool can't pick.
+    pub fn share(&self, s: &ScriptData, m: Member) -> f64 {
+        let picked_here = pool_of(s, m)
+            .filter(|p| s.pools.contains_key(p))
+            .is_some_and(|p| self.most.contains_key(&root(s, p)));
+        if !picked_here {
+            return 1.0;
+        }
+        self.spawns.get(&m).map_or(0.0, |(_, share)| *share)
+    }
+
+    /// The root pool `m` is of, if that pool keeps one spawn up at a time:
+    /// what stands at any of its places is the one creature.
+    pub fn one_up(&self, m: Member) -> Option<u32> {
+        self.spawns
+            .get(&m)
+            .map(|(root, _)| *root)
+            .filter(|root| self.most.get(root) == Some(&1))
+    }
+}
+
 /// The pooled spawns of this map by their root pool: all of them, and
 /// those the events on let spawn. One pass over the map's spawns.
 fn pooled_here(map: &Map, on: &AHashSet<u32>) -> AHashMap<u32, (Vec<Member>, AHashSet<Member>)> {
@@ -417,6 +545,8 @@ pub fn events_changed(map: &mut Map, on: &AHashSet<u32>) -> Vec<Member> {
                 available,
             },
         );
+        // What the pool keeps up may have changed with what it may pick.
+        crate::game::map::hyperspawn::pools_changed(map);
     }
     bring
 }
@@ -562,6 +692,85 @@ mod tests {
             assert_eq!(sel.leaves.len(), 1);
         }
         assert_eq!(seen.len(), 2, "the mother picks again: {seen:?}");
+    }
+
+    /// Each spawn's share of the time up, from `root` down, and the most
+    /// the pool has up at once.
+    fn kept(s: &ScriptData, root: u32, avail: &AHashSet<Member>) -> (AHashMap<Member, f64>, usize) {
+        let mut shares = AHashMap::new();
+        spread(s, root, avail, 1.0, 0, &mut shares);
+        (shares, most(s, root, avail, 0))
+    }
+
+    /// A pool that keeps three of its ten chests up has each up three
+    /// tenths of the time, three at once; one with fewer to pick from than
+    /// its limit has them all up.
+    #[test]
+    fn a_pools_spawns_share_what_it_keeps_up() {
+        let s = data(vec![Pool {
+            entry: 1,
+            max_limit: 3,
+            objects: (1..=10).map(|g| (g, 0.0)).collect(),
+            ..Default::default()
+        }]);
+        let (shares, most) = kept(&s, 1, &all(&s));
+        assert_eq!((shares.len(), most), (10, 3));
+        assert!(shares.values().all(|p| (p - 0.3).abs() < 1e-9), "{shares:?}");
+        // Two of them an event's, not on, and one other: all three it has.
+        let avail: AHashSet<Member> = (1..=3).map(Member::Object).collect();
+        let (shares, most) = kept(&s, 1, &avail);
+        assert_eq!((shares.len(), most), (3, 3));
+        assert!(shares.values().all(|p| *p == 1.0), "{shares:?}");
+    }
+
+    /// A pool of one by chance: a member chanced at 40 is up four tenths of
+    /// the time, the three unchanced share the rest.
+    #[test]
+    fn a_pool_of_ones_spawns_share_by_their_chances() {
+        let s = data(vec![Pool {
+            entry: 1,
+            max_limit: 1,
+            creatures: vec![(1, 40.0), (2, 0.0), (3, 0.0), (4, 0.0)],
+            ..Default::default()
+        }]);
+        let (shares, most) = kept(&s, 1, &all(&s));
+        assert_eq!(most, 1);
+        assert!((shares[&Member::Creature(1)] - 0.4).abs() < 1e-9, "{shares:?}");
+        for g in 2..=4 {
+            assert!((shares[&Member::Creature(g)] - 0.2).abs() < 1e-9, "{shares:?}");
+        }
+    }
+
+    /// A pool of pools that keeps one of its two up: each child's spawns
+    /// have half of what the child keeps up, and the most up at once is the
+    /// larger child's.
+    #[test]
+    fn a_pool_of_pools_shares_through_its_children() {
+        let s = data(vec![
+            Pool {
+                entry: 10,
+                max_limit: 1,
+                pools: vec![(11, 0.0), (12, 0.0)],
+                ..Default::default()
+            },
+            Pool {
+                entry: 11,
+                max_limit: 1,
+                creatures: vec![(1, 0.0), (2, 0.0)],
+                ..Default::default()
+            },
+            Pool {
+                entry: 12,
+                max_limit: 2,
+                creatures: vec![(3, 0.0), (4, 0.0), (5, 0.0), (6, 0.0)],
+                ..Default::default()
+            },
+        ]);
+        let (shares, most) = kept(&s, 10, &all(&s));
+        assert_eq!(most, 2, "pool 12's two");
+        for g in 1..=6 {
+            assert!((shares[&Member::Creature(g)] - 0.25).abs() < 1e-9, "{shares:?}");
+        }
     }
 
     /// Only what is available is picked: an event's spawn not on isn't.

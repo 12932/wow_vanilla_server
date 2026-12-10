@@ -37,7 +37,15 @@
 //! its corpse; one already dead and waiting is brought forward as soon as
 //! that many stand there. The map keeps the few waiting ones in a list and
 //! looks at it once a second ([`named_waiting`]). One the navmesh puts
-//! outside the area it stands in is named in `named_also`.
+//! outside the area it stands in is named in `named_also`. One a pool keeps
+//! one of up (four places, the creature at one of them) is named too: each
+//! of the pool's places is a home of its, and the pool picks where it comes
+//! back. `named_ranks` lists the ranks taken besides the normal.
+//!
+//! Past the starting areas a run lists whole zones (`zones`): a spawn is
+//! taken by its zone as by its area. A pocket's spawns are what stands
+//! there at once: a pooled spawn counts the share of the time its pool
+//! keeps it up ([`Upkeep`]).
 
 use std::time::{Duration, Instant};
 
@@ -51,6 +59,7 @@ use crate::game::fields::{UNIT_DYNAMIC_FLAGS, UNIT_FIELD_FLAGS};
 use crate::game::map::Map;
 use crate::game::map::death::Death;
 use crate::game::map::gameobject::GameObject;
+use crate::game::map::pools::{Member, Upkeep};
 
 /// A pocket's square on its map.
 pub type PocketKey = (i32, i32);
@@ -71,8 +80,9 @@ pub struct Hyperspawn {
     /// The spawns each pocket has, worked out at its map's first death in
     /// a hyperspawn area.
     census: Option<Census>,
-    /// The area of each spawn's place, once the navmesh has given it.
-    areas: AHashMap<(Kind, u32), u32>,
+    /// The zone and area of each spawn's place, once the navmesh has given
+    /// them.
+    places: AHashMap<(Kind, u32), (u32, u32)>,
     /// Creatures whose respawn hyperspawn brought forward, until they
     /// respawn: their corpses hold it back while they have loot on them.
     hastened: AHashSet<Guid>,
@@ -132,13 +142,24 @@ impl Pocket {
 #[derive(Debug)]
 struct Census {
     yards: f32,
-    creatures: AHashMap<PocketKey, u32>,
-    objects: AHashMap<PocketKey, u32>,
-    /// Templates with one spawn on the map: named creatures.
-    named: AHashSet<u32>,
-    /// Those of them hyperspawn may speed up, by their template: each one's
-    /// spawn, entry and home.
-    named_homes: Vec<(u32, u32, Vector3d)>,
+    /// What stands at once in each pocket, of what the kill rate takes: a
+    /// spawn counts one, a pooled one the share its pool keeps it up.
+    creatures: AHashMap<PocketKey, f32>,
+    objects: AHashMap<PocketKey, f32>,
+    /// The named creatures, by template: those with one spawn on the map,
+    /// or whose spawns are all one pool's that keeps one up. No quest
+    /// giver's and no script's is among them; every rank is (`named_ranks`
+    /// says which the rule takes).
+    named: AHashMap<u32, Named>,
+}
+
+/// A named creature's template, as the census has it.
+#[derive(Debug)]
+struct Named {
+    rank: u32,
+    /// Where it may stand, by spawn: its one home, or each place of its
+    /// pool.
+    homes: Vec<(u32, Vector3d)>,
 }
 
 fn pocket_of(x: f32, y: f32, yards: f32) -> PocketKey {
@@ -170,7 +191,7 @@ pub fn crowd_cap(per_spawn: f64, cfg: &HyperspawnConfig) -> f32 {
 
 /// The living players about pocket `key` (it and the eight around it) a
 /// spawn there (`counts`, the census's of their kind).
-fn crowd(map: &Map, key: PocketKey, yards: f32, counts: &AHashMap<PocketKey, u32>) -> f64 {
+fn crowd(map: &Map, key: PocketKey, yards: f32, counts: &AHashMap<PocketKey, f32>) -> f64 {
     let near = |k: PocketKey| (k.0 - key.0).abs() <= 1 && (k.1 - key.1).abs() <= 1;
     let players = map
         .players
@@ -181,13 +202,13 @@ fn crowd(map: &Map, key: PocketKey, yards: f32, counts: &AHashMap<PocketKey, u32
             near(pocket_of(at.x, at.y, yards))
         })
         .count();
-    let mut spawns = 0;
+    let mut spawns = 0.0f32;
     for dx in -1..=1 {
         for dy in -1..=1 {
-            spawns += counts.get(&(key.0 + dx, key.1 + dy)).copied().unwrap_or(0);
+            spawns += counts.get(&(key.0 + dx, key.1 + dy)).copied().unwrap_or(0.0);
         }
     }
-    players as f64 / f64::from(spawns.max(1))
+    players as f64 / f64::from(spawns.max(1.0))
 }
 
 /// Pocket `key`'s factor: its kill rate's ([`factor`]), capped by its
@@ -196,11 +217,25 @@ fn pocket_factor(
     map: &Map,
     key: PocketKey,
     per_minute: f64,
-    counts: &AHashMap<PocketKey, u32>,
+    counts: &AHashMap<PocketKey, f32>,
     h: &HyperspawnConfig,
 ) -> f32 {
-    let spawns = counts.get(&key).copied().unwrap_or(0).max(1);
+    // A pool's share of a spawn is no less than one to its kills.
+    let spawns = counts.get(&key).copied().unwrap_or(0.0).max(1.0);
     factor(per_minute / f64::from(spawns), h).min(crowd_cap(crowd(map, key, h.pocket_yards, counts), h))
+}
+
+/// Pocket `key`'s factor of `kind`, by the map's census (worked out
+/// already: [`census`]), which it reads where it is.
+fn factor_of(map: &Map, kind: Kind, key: PocketKey, per_minute: f64, h: &HyperspawnConfig) -> f32 {
+    let Some(census) = map.hyperspawn.census.as_ref() else {
+        return 1.0;
+    };
+    let counts = match kind {
+        Kind::Creature => &census.creatures,
+        Kind::Object => &census.objects,
+    };
+    pocket_factor(map, key, per_minute, counts, h)
 }
 
 pub fn hastened(base: Duration, factor: f32, cfg: &HyperspawnConfig) -> Duration {
@@ -208,10 +243,22 @@ pub fn hastened(base: Duration, factor: f32, cfg: &HyperspawnConfig) -> Duration
     base.div_f32(factor.max(1.0)).max(floor).min(base)
 }
 
-/// A creature hyperspawn may speed up, by its template: a normal one
-/// (not elite, rare or a boss), no quest giver, no script's.
-fn creature_eligible(t: &CreatureTemplate) -> bool {
-    t.rank == 0 && t.npc_flags & NPC_FLAG_QUESTGIVER == 0 && t.script_name.is_empty()
+/// A creature hyperspawn may speed up, by its template but for its rank:
+/// no quest giver, no script's.
+fn plain(t: &CreatureTemplate) -> bool {
+    t.npc_flags & NPC_FLAG_QUESTGIVER == 0 && t.script_name.is_empty()
+}
+
+/// Whether the named rule takes a named creature of `rank`: a normal one
+/// (not elite, rare or a boss), or one of a rank `named_ranks` lists.
+fn rank_taken(rank: u32, h: &HyperspawnConfig) -> bool {
+    rank == 0 || h.named_ranks.contains(&rank)
+}
+
+/// Whether a place (its zone and area) is one hyperspawn is on in: its
+/// area listed, or its zone.
+fn covers(h: &HyperspawnConfig, (zone, area): (u32, u32)) -> bool {
+    h.areas.contains(&area) || h.zones.contains(&zone)
 }
 
 /// A quest object: a chest with a quest's item in its loot, or a goober a
@@ -245,50 +292,69 @@ fn census(map: &mut Map, yards: f32) -> &Census {
     {
         let data = map.realm.data.clone();
         let id = map.key.map;
-        let mut per_entry: AHashMap<u32, u32> = AHashMap::new();
+        let upkeep = Upkeep::of(map);
         let spawns = data
             .creature_spawns
             .get(&id)
             .map_or(&[][..], |v| v.as_slice());
+        let mut rows: AHashMap<u32, Vec<&crate::game::data::CreatureSpawn>> = AHashMap::new();
         for s in spawns {
             for e in &s.entries {
-                *per_entry.entry(*e).or_default() += 1;
+                rows.entry(*e).or_default().push(s);
             }
         }
-        let named: AHashSet<u32> = per_entry
-            .iter()
-            .filter(|(_, n)| **n == 1)
-            .map(|(e, _)| *e)
-            .collect();
-        let mut creatures: AHashMap<PocketKey, u32> = AHashMap::new();
-        let mut named_homes = Vec::new();
+        let mut named: AHashMap<u32, Named> = AHashMap::new();
+        for (e, rows) in &rows {
+            let Some(t) = data.creature_template(*e).filter(|t| plain(t)) else {
+                continue;
+            };
+            // One spawn; or each of its spawns a place of the one pool,
+            // which keeps one of them up.
+            let pool = upkeep.one_up(Member::Creature(rows[0].guid));
+            let one = rows.len() == 1
+                || (pool.is_some()
+                    && rows
+                        .iter()
+                        .all(|s| upkeep.one_up(Member::Creature(s.guid)) == pool));
+            if one {
+                let homes = rows
+                    .iter()
+                    .map(|s| {
+                        let home = Vector3d {
+                            x: s.x,
+                            y: s.y,
+                            z: s.z,
+                        };
+                        (s.guid, home)
+                    })
+                    .collect();
+                named.insert(*e, Named { rank: t.rank, homes });
+            }
+        }
+        let mut creatures: AHashMap<PocketKey, f32> = AHashMap::new();
         for s in spawns {
             let Some(e) = s.entries.first().copied() else {
                 continue;
             };
-            if !data.creature_template(e).is_some_and(creature_eligible) {
-                continue;
-            }
-            if named.contains(&e) {
-                let home = Vector3d {
-                    x: s.x,
-                    y: s.y,
-                    z: s.z,
-                };
-                named_homes.push((s.guid, e, home));
-            } else {
-                *creatures.entry(pocket_of(s.x, s.y, yards)).or_default() += 1;
+            let counts = !named.contains_key(&e)
+                && data
+                    .creature_template(e)
+                    .is_some_and(|t| t.rank == 0 && plain(t));
+            let share = upkeep.share(&data.scripts, Member::Creature(s.guid)) as f32;
+            if counts && share > 0.0 {
+                *creatures.entry(pocket_of(s.x, s.y, yards)).or_default() += share;
             }
         }
-        let mut objects: AHashMap<PocketKey, u32> = AHashMap::new();
+        let mut objects: AHashMap<PocketKey, f32> = AHashMap::new();
         for s in data.gameobject_spawns.get(&id).into_iter().flatten() {
             let counts = !s.despawned
                 && data
                     .gameobject_templates
                     .get(&s.entry)
                     .is_some_and(|t| quest_object(&data, t));
-            if counts {
-                *objects.entry(pocket_of(s.x, s.y, yards)).or_default() += 1;
+            let share = upkeep.share(&data.scripts, Member::Object(s.guid)) as f32;
+            if counts && share > 0.0 {
+                *objects.entry(pocket_of(s.x, s.y, yards)).or_default() += share;
             }
         }
         map.hyperspawn.census = Some(Census {
@@ -296,40 +362,45 @@ fn census(map: &mut Map, yards: f32) -> &Census {
             creatures,
             objects,
             named,
-            named_homes,
         });
     }
     map.hyperspawn.census.as_ref().expect("just worked out")
 }
 
-/// The area of a spawn's place: the navmesh's (kept once given), else what
-/// the map knows of the object's.
-fn area_of(
+/// The map's pools pick from other spawns than they did (an event came or
+/// went): what they keep up is counted anew at the next death.
+pub fn pools_changed(map: &mut Map) {
+    map.hyperspawn.census = None;
+}
+
+/// The zone and area of a spawn's place: the navmesh's (kept once given),
+/// else what the map knows of the object's.
+fn place_of(
     map: &mut Map,
     kind: Kind,
     spawn: u32,
     at: Vector3d,
     known: Option<(u32, u32)>,
-) -> Option<u32> {
-    if let Some(a) = map.hyperspawn.areas.get(&(kind, spawn)) {
-        return Some(*a);
+) -> Option<(u32, u32)> {
+    if let Some(p) = map.hyperspawn.places.get(&(kind, spawn)) {
+        return Some(*p);
     }
-    if let Some((_, a)) = crate::game::map::world::zone_and_area(map, at) {
-        map.hyperspawn.areas.insert((kind, spawn), a);
-        return Some(a);
+    if let Some(p) = crate::game::map::world::zone_and_area(map, at) {
+        map.hyperspawn.places.insert((kind, spawn), p);
+        return Some(p);
     }
-    known.map(|(_, a)| a)
+    known
 }
 
 /// Whether hyperspawn is on in this map at all.
 fn on(map: &Map) -> bool {
     let cfg = &map.cfg.hyperspawn;
-    cfg.enabled && !cfg.areas.is_empty() && map.key.instance == 0
+    cfg.enabled && !(cfg.areas.is_empty() && cfg.zones.is_empty()) && map.key.instance == 0
 }
 
 /// A creature died, its respawn `base` from now and its corpse to lie
 /// `corpse`: both as hyperspawn has them. Its kill counts in its pocket if
-/// it is one hyperspawn speeds up, in one of its areas.
+/// it is one hyperspawn speeds up, in one of its areas or zones.
 pub fn creature_died(
     map: &mut Map,
     g: Guid,
@@ -352,35 +423,36 @@ pub fn creature_died(
     let (entry, home, known) = (c.entry, c.home, c.zone_area);
     let cfg = map.cfg.clone();
     let h = &cfg.hyperspawn;
-    if !map
+    // No quest giver's and no script's; of a rank either rule may take.
+    let rank = map
         .realm
         .data
         .creature_template(entry)
-        .is_some_and(creature_eligible)
-    {
+        .filter(|t| plain(t))
+        .map(|t| t.rank);
+    let Some(rank) = rank.filter(|r| rank_taken(*r, h)) else {
         return (base, corpse);
-    }
-    let inside =
-        area_of(map, Kind::Creature, spawn, home, known).is_some_and(|a| h.areas.contains(&a));
+    };
+    let inside = place_of(map, Kind::Creature, spawn, home, known).is_some_and(|p| covers(h, p));
     // Outside the areas, only a named creature listed as standing in one
     // (`named_also`: where the navmesh gives its place another's id).
     if !inside && !h.named_also.contains(&entry) {
         return (base, corpse);
     }
     let key = pocket_of(home.x, home.y, h.pocket_yards);
-    let census = census(map, h.pocket_yards);
-    if census.named.contains(&entry) {
-        return named_died(map, g, home, base, corpse, h);
+    if census(map, h.pocket_yards).named.contains_key(&entry) {
+        return named_died(map, g, entry, home, base, corpse, h);
     }
-    if !inside {
+    // The kill rate is a normal creature's alone, whatever ranks the
+    // named rule takes.
+    if !inside || rank != 0 {
         return (base, corpse);
     }
-    let counts = census.creatures.clone();
     let (now, window) = (map.now, h.window_secs.max(1) as f64);
     let pocket = map.hyperspawn.creatures.entry(key).or_default();
     pocket.add(now, window);
     let per_minute = pocket.per_minute(now, window);
-    let f = pocket_factor(map, key, per_minute, &counts, h);
+    let f = factor_of(map, Kind::Creature, key, per_minute, h);
     let wait = Duration::from_secs(h.loot_wait_secs);
     hasten_waiting(map, key, f, h, wait);
     map.hyperspawn.waiting.entry(key).or_default().push(Waiting {
@@ -440,11 +512,27 @@ fn hasten_waiting(map: &mut Map, key: PocketKey, f: f32, h: &HyperspawnConfig, w
 /// The living players within `yards` of `home`: those waiting about a
 /// named creature's place. Counted as a pocket's [`crowd`] counts them
 /// (every living player, a GM too), by distance, not by pocket.
-fn about(map: &Map, home: Vector3d, yards: f32) -> usize {
+///
+/// One a pool keeps one of up has each of the pool's places for a home
+/// (`entry`'s, in the census): a player by any of them waits on it, once.
+/// Where it comes back is its pool's pick, so those at the place it died
+/// are no more its crowd than those at the next.
+fn about(map: &Map, entry: u32, home: Vector3d, yards: f32) -> usize {
+    use crate::game::map::combat::dist;
+    let places = map
+        .hyperspawn
+        .census
+        .as_ref()
+        .and_then(|c| c.named.get(&entry))
+        .map_or(&[][..], |n| n.homes.as_slice());
     map.players
         .values()
         .filter(|p| p.death == Death::Alive)
-        .filter(|p| crate::game::map::combat::dist(p.position(), home) <= yards)
+        .filter(|p| {
+            let at = p.position();
+            dist(at, home) <= yards
+                || (places.len() > 1 && places.iter().any(|(_, h)| dist(at, *h) <= yards))
+        })
         .count()
 }
 
@@ -461,6 +549,7 @@ fn named_respawn(base: Duration, h: &HyperspawnConfig) -> Duration {
 fn named_died(
     map: &mut Map,
     g: Guid,
+    entry: u32,
     home: Vector3d,
     base: Duration,
     corpse: Duration,
@@ -473,7 +562,7 @@ fn named_died(
     if h.named_crowd == 0 || respawn >= base {
         return (base, corpse);
     }
-    if about(map, home, h.named_yards) < h.named_crowd as usize {
+    if about(map, entry, home, h.named_yards) < h.named_crowd as usize {
         let died = map.now;
         map.hyperspawn.named.push(Waiting { g, died, base });
         return (base, corpse);
@@ -523,7 +612,7 @@ pub fn named_waiting(map: &mut Map) {
         if c.spawn_guid.is_none() || respawn_at <= now {
             return false;
         }
-        if about(map, c.home, h.named_yards) < h.named_crowd as usize {
+        if about(map, c.entry, c.home, h.named_yards) < h.named_crowd as usize {
             return true;
         }
         let soon = (w.died + named_respawn(w.base, h)).max(now);
@@ -597,8 +686,8 @@ impl Spot {
 }
 
 /// A spawned object was used up (looted, or used), to come back after
-/// `base`: as hyperspawn has it, a quest object in one of its areas
-/// counting in its pocket.
+/// `base`: as hyperspawn has it, a quest object in one of its areas or
+/// zones counting in its pocket.
 pub fn object_used(map: &mut Map, spot: Spot, base: Duration) -> Duration {
     if !on(map) || !map.cfg.hyperspawn.objects {
         return base;
@@ -616,25 +705,25 @@ pub fn object_used(map: &mut Map, spot: Spot, base: Duration) -> Duration {
     }
     let cfg = map.cfg.clone();
     let h = &cfg.hyperspawn;
-    if !area_of(map, Kind::Object, spawn, spot.at, spot.zone_area)
-        .is_some_and(|a| h.areas.contains(&a))
-    {
+    if !place_of(map, Kind::Object, spawn, spot.at, spot.zone_area).is_some_and(|p| covers(h, p)) {
         return base;
     }
     let key = pocket_of(spot.at.x, spot.at.y, h.pocket_yards);
-    let counts = census(map, h.pocket_yards).objects.clone();
+    census(map, h.pocket_yards);
     let (now, window) = (map.now, h.window_secs.max(1) as f64);
     let pocket = map.hyperspawn.objects.entry(key).or_default();
     pocket.add(now, window);
     let per_minute = pocket.per_minute(now, window);
-    let f = pocket_factor(map, key, per_minute, &counts, h);
+    let f = factor_of(map, Kind::Object, key, per_minute, h);
     hastened(base, f, h)
 }
 
 /// A pocket's numbers where someone stands, for `.hyperspawn`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Reading {
-    pub spawns: u32,
+    /// What stands in the pocket at once: a pooled spawn counts the share
+    /// its pool keeps it up.
+    pub spawns: f32,
     pub per_minute: f64,
     /// Living players about the pocket a spawn there ([`crowd`]).
     pub crowd: f64,
@@ -646,22 +735,31 @@ pub fn reading(map: &mut Map, at: Vector3d) -> (PocketKey, Reading, Reading) {
     let cfg = map.cfg.clone();
     let h = &cfg.hyperspawn;
     let key = pocket_of(at.x, at.y, h.pocket_yards);
-    let census = census(map, h.pocket_yards);
-    let (creatures, objects) = (census.creatures.clone(), census.objects.clone());
+    census(map, h.pocket_yards);
+    let map: &Map = map;
     let (now, window) = (map.now, h.window_secs.max(1) as f64);
-    let read = |p: Option<&Pocket>, counts: &AHashMap<PocketKey, u32>| {
+    let read = |p: Option<&Pocket>, counts: Option<&AHashMap<PocketKey, f32>>| {
         let per_minute = p.map_or(0.0, |p| p.per_minute(now, window));
-        Reading {
-            spawns: counts.get(&key).copied().unwrap_or(0),
-            per_minute,
-            crowd: crowd(map, key, h.pocket_yards, counts),
-            factor: pocket_factor(map, key, per_minute, counts, h),
-        }
+        counts.map_or(
+            Reading {
+                spawns: 0.0,
+                per_minute,
+                crowd: 0.0,
+                factor: 1.0,
+            },
+            |counts| Reading {
+                spawns: counts.get(&key).copied().unwrap_or(0.0),
+                per_minute,
+                crowd: crowd(map, key, h.pocket_yards, counts),
+                factor: pocket_factor(map, key, per_minute, counts, h),
+            },
+        )
     };
+    let census = map.hyperspawn.census.as_ref();
     (
         key,
-        read(map.hyperspawn.creatures.get(&key), &creatures),
-        read(map.hyperspawn.objects.get(&key), &objects),
+        read(map.hyperspawn.creatures.get(&key), census.map(|c| &c.creatures)),
+        read(map.hyperspawn.objects.get(&key), census.map(|c| &c.objects)),
     )
 }
 
@@ -669,38 +767,51 @@ pub fn reading(map: &mut Map, at: Vector3d) -> (PocketKey, Reading, Reading) {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NamedReading {
     pub entry: u32,
-    /// Yards from where the reading was asked to its home.
+    /// Yards from where the reading was asked to its home: the nearest of
+    /// its pool's places, for one a pool keeps one of up.
     pub off: f32,
-    /// Living players within `named_yards` of its home ([`about`]).
+    /// The places it may stand at: one, or its pool's.
+    pub places: usize,
+    /// Living players within `named_yards` of its home, or of any of its
+    /// places ([`about`]).
     pub about: usize,
     /// Whether its death now would be hastened: a crowd about it, in one
-    /// of hyperspawn's areas, the rule on.
+    /// of hyperspawn's areas or zones, the rule on.
     pub hastens: bool,
 }
 
 /// The named creature whose home is nearest `at`, as the named rule has it
-/// now.
+/// now: of those it takes (a normal one, or of a rank listed).
 pub fn named_reading(map: &mut Map, at: Vector3d) -> Option<NamedReading> {
     use crate::game::map::combat::dist;
     let cfg = map.cfg.clone();
     let h = &cfg.hyperspawn;
-    let (spawn, entry, home) = census(map, h.pocket_yards)
-        .named_homes
+    let (entry, places, spawn, home) = census(map, h.pocket_yards)
+        .named
         .iter()
-        .copied()
-        .min_by(|a, b| dist(a.2, at).total_cmp(&dist(b.2, at)))?;
+        .filter(|(_, n)| rank_taken(n.rank, h))
+        .flat_map(|(e, n)| n.homes.iter().map(move |(s, home)| (*e, n.homes.len(), *s, *home)))
+        .min_by(|a, b| dist(a.3, at).total_cmp(&dist(b.3, at)))?;
     let known = crate::game::map::scripts::creature_of_spawn(map, spawn)
         .and_then(|g| map.creature(g))
         .and_then(|c| c.zone_area);
     let inside = h.named_also.contains(&entry)
-        || area_of(map, Kind::Creature, spawn, home, known).is_some_and(|a| h.areas.contains(&a));
-    let about = about(map, home, h.named_yards);
+        || place_of(map, Kind::Creature, spawn, home, known).is_some_and(|p| covers(h, p));
+    let about = about(map, entry, home, h.named_yards);
     Some(NamedReading {
         entry,
         off: dist(home, at),
+        places,
         about,
         hastens: on(map) && inside && h.named_crowd > 0 && about >= h.named_crowd as usize,
     })
+}
+
+/// A pocket's spawns as `.hyperspawn` shows them: whole, or to the
+/// hundredth where a pool keeps a share of them up.
+fn shown(spawns: f32) -> String {
+    let s = format!("{spawns:.2}");
+    s.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// `.hyperspawn`: the pocket where `g` stands.
@@ -708,10 +819,9 @@ pub fn report(map: &mut Map, g: Guid) -> Option<String> {
     let at = map.players.get(&g)?.position();
     let cfg = map.cfg.clone();
     let h = &cfg.hyperspawn;
-    let area = crate::game::map::world::zone_and_area(map, at)
-        .map(|(_, a)| a)
-        .or_else(|| map.players.get(&g).map(|p| p.area))
-        .unwrap_or(0);
+    let (zone, area) = crate::game::map::world::zone_and_area(map, at)
+        .or_else(|| map.players.get(&g).map(|p| (p.zone, p.area)))
+        .unwrap_or((0, 0));
     let name = map
         .realm
         .data
@@ -719,7 +829,7 @@ pub fn report(map: &mut Map, g: Guid) -> Option<String> {
         .map_or_else(|| "unknown".to_owned(), |a| a.name.clone());
     let state = if !h.enabled {
         "hyperspawn is off"
-    } else if map.key.instance != 0 || !h.areas.contains(&area) {
+    } else if map.key.instance != 0 || !covers(h, (zone, area)) {
         "not a hyperspawn area"
     } else {
         "a hyperspawn area"
@@ -732,9 +842,17 @@ pub fn report(map: &mut Map, g: Guid) -> Option<String> {
             .data
             .creature_template(n.entry)
             .map_or("?", |t| t.name.as_str());
+        let (home, of) = if n.places > 1 {
+            (
+                format!("the nearest of its pool's {} places", n.places),
+                "them",
+            )
+        } else {
+            ("its home".to_owned(), "it")
+        };
         format!(
-            " Nearest named: {who} ({}), its home {:.0} yards off, {} living players within \
-             {:.0} yards of it ({} hasten it): {}.",
+            " Nearest named: {who} ({}), {home} {:.0} yards off, {} living players within \
+             {:.0} yards of {of} ({} hasten it): {}.",
             n.entry,
             n.off,
             n.about,
@@ -754,13 +872,13 @@ pub fn report(map: &mut Map, g: Guid) -> Option<String> {
         key.0,
         key.1,
         h.pocket_yards,
-        c.spawns,
+        shown(c.spawns),
         c.per_minute,
-        c.per_minute / f64::from(c.spawns.max(1)),
+        c.per_minute / f64::from(c.spawns.max(1.0)),
         c.crowd,
         c.factor,
         five(&c),
-        o.spawns,
+        shown(o.spawns),
         o.per_minute,
         o.factor,
         if h.objects { "" } else { " (off)" },
@@ -774,7 +892,7 @@ pub fn hot_pockets(map: &Map) -> usize {
     };
     let h = &map.cfg.hyperspawn;
     let (now, window) = (map.now, h.window_secs.max(1) as f64);
-    let hot = |pockets: &AHashMap<PocketKey, Pocket>, counts: &AHashMap<PocketKey, u32>| {
+    let hot = |pockets: &AHashMap<PocketKey, Pocket>, counts: &AHashMap<PocketKey, f32>| {
         pockets
             .iter()
             .filter(|(k, p)| pocket_factor(map, **k, p.per_minute(now, window), counts, h) >= HOT)

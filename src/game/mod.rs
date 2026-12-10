@@ -164,6 +164,8 @@ mod tests_held_steps;
 #[cfg(test)]
 mod tests_hyperspawn;
 #[cfg(test)]
+mod tests_hyperspawn_zones;
+#[cfg(test)]
 mod tests_immune_target;
 #[cfg(test)]
 mod tests_items3;
