@@ -257,6 +257,7 @@ async fn feign_death_and_breaking_crowd_control() {
             // Feign Death: low creatures believe it, and forget the hunter.
             let low = dummy(m, h, 1, 5.0);
             m.creature_mut(low).unwrap().threat.push((h, 10.0));
+            m.note_fighting(low);
             spells::cast_triggered(m, h, 5384, None);
             let believed = !m.creature(low).unwrap().threat.iter().any(|(t, _)| *t == h);
             auras::remove_spell(m, h, 5384, None);
@@ -270,6 +271,7 @@ async fn feign_death_and_breaking_crowd_control() {
             let high: Vec<Guid> = (0..6).map(|i| dummy(m, h, 63, 4.0 + i as f32)).collect();
             for k in &high {
                 m.creature_mut(*k).unwrap().threat.push((h, 10.0));
+                m.note_fighting(*k);
             }
             spells::cast_triggered(m, h, 5384, None);
             let seen = high

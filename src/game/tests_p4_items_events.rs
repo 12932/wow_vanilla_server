@@ -189,7 +189,7 @@ async fn omen_leaves_alive_after_two_hours_with_his_minions_and_may_be_called_at
             let at = m.now;
             let s = crate::game::map::event_ai::scripted_mut(m, o).unwrap();
             assert_eq!(s.despawn_after, Some(Duration::from_secs(7_200)));
-            s.despawn_at = Some(at);
+            crate::game::map::event_ai::set_despawn_at(m, o, Some(at));
             crate::game::map::event_ai::update_despawns(m);
             m.creature(o).is_none()
         })

@@ -84,7 +84,7 @@ pub fn use_object(map: &mut Map, object: Guid) -> bool {
             let s = c.scripted.get_or_insert_with(Default::default);
             s.despawn_type = TIMED_COMBAT_OR_DEAD;
             s.despawn_after = Some(LIFETIME);
-            s.despawn_at = Some(map.now + LIFETIME);
+            s.arrives_despawning_at(Some(map.now + LIFETIME));
             let g = map.add_creature(c);
             let mut w = realm.social.omen.lock();
             w.omen = Some(g);

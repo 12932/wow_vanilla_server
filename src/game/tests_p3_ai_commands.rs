@@ -762,7 +762,7 @@ async fn a_summon_lands_where_the_step_says_or_on_its_summoner() {
             let now = m.now;
             run(m, &step(18, [2000, 30, 0, 0]), host, host);
             let despawn = event_ai::scripted(m, host)
-                .and_then(|s| s.script_despawn)
+                .and_then(|s| s.script_despawn())
                 .map(|(at, back)| (at.duration_since(now), back));
             (one, two, despawn)
         })

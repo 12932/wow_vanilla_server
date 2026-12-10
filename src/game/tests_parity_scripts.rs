@@ -1214,14 +1214,12 @@ async fn summons_go_as_their_despawn_types_say() {
         .query(move |m| {
             let due = |m: &mut crate::game::map::Map, g| {
                 let past = m.now - Duration::from_millis(1);
-                if let Some(s) = crate::game::map::event_ai::scripted_mut(m, g) {
-                    s.despawn_at = Some(past);
-                }
+                crate::game::map::event_ai::set_despawn_at(m, g, Some(past));
                 crate::game::map::event_ai::update_despawns(m);
             };
             let time_left = |m: &crate::game::map::Map, g| {
                 crate::game::map::event_ai::scripted(m, g)
-                    .and_then(|s| s.despawn_at)
+                    .and_then(|s| s.despawn_at())
                     .map(|t| t.saturating_duration_since(m.now).as_secs())
             };
             let kill = |m: &mut crate::game::map::Map, g| {
@@ -1875,9 +1873,7 @@ async fn a_creatures_summons_die_follow_and_go_with_it() {
             crate::game::map::spells::cast_triggered(m, host, SUMMON_WILD, Some(host));
             let wild = imps(m)[0];
             let past = m.now - Duration::from_millis(1);
-            if let Some(s) = crate::game::map::event_ai::scripted_mut(m, wild) {
-                s.despawn_at = Some(past);
-            }
+            crate::game::map::event_ai::set_despawn_at(m, wild, Some(past));
             crate::game::map::event_ai::update_despawns(m);
             let died = m.creature(wild).map(|c| c.alive());
             crate::game::map::spells::cast_triggered(m, host, SUMMON_GUARD, Some(host));

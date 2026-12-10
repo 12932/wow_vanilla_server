@@ -708,8 +708,8 @@ pub fn creature_event(map: &mut Map, g: Guid, event: Event) {
             if spawn.is_none()
                 && let Some(s) = crate::game::map::event_ai::scripted_mut(map, g)
             {
-                s.despawn_at = Some(at);
                 s.despawn_type = 0;
+                crate::game::map::event_ai::set_despawn_at(map, g, Some(at));
             }
         }
         (Script::MoltenCore, MC_GOLEMAGG, Event::Aggro) if get_data(map, 3) != DONE => {

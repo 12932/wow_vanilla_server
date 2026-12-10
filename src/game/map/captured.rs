@@ -42,12 +42,12 @@ fn send_off(map: &mut Map, animal: Guid, ms: u32) {
     if map.creature(animal).is_none() {
         return;
     }
-    if let Some(s) = crate::game::map::event_ai::scripted_mut(map, animal) {
-        s.script_despawn = Some(match s.script_despawn {
-            Some((t, r)) if t <= at => (t, r),
-            _ => (at, None),
-        });
-    }
+    let was = crate::game::map::event_ai::scripted(map, animal).and_then(|s| s.script_despawn());
+    let to = match was {
+        Some((t, r)) if t <= at => (t, r),
+        _ => (at, None),
+    };
+    crate::game::map::event_ai::set_script_despawn(map, animal, Some(to));
 }
 
 /// A capture aura's check on `player`: whether it was one.

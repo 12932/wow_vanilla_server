@@ -2196,3 +2196,117 @@ smaller navmesh and wvs's terrain copies gone, less the collision now built for 
 - **`sample_once`** would halve a chase's grounding (Stormwind's 157 µs to 91) with lines off the ground at 1–11% of
   their looks; left off.
 - **A tile's navmesh search trees** are built at its first query on the map's thread: at most 0.2 ms a tile.
+
+## The update by what is due: despawns, regeneration, leashes (2026-12-10)
+
+peon's 40 bots in one starting area at `--speed 25` left Eastern Kingdoms' update at 1.5 ms of the thread against a
+budget of 2 ms (a tick is 50 ms of the world's clock, 2 ms of the machine's at 25), and at 50 the map fell behind.
+Most of that was not the 40 players or the 285 creatures awake: Kalimdor, with no one on it, paid 1.0 ms an update
+for the same looks through every creature. This is the creatures' side of it (the despawns, the dead, the creatures'
+turns and their combat); the auras and pets, and the values and objects, are other branches'.
+
+### What changed
+
+Each look through every creature of the map now goes through the few it could find, kept as they come to be so:
+
+1. **Despawns** (`event_ai::Despawns`, `Map::despawns`). `update_despawns` went through every creature three times
+   an update, each a deref of every scripted creature's box: for a despawn a script put off, for a guardian whose
+   summoner is gone, for a summon's timer. The three are now mirrored in an index: the scripts' despawns and the
+   summons' timers each in a `BTreeSet` by their time, and the guardians in a set. The update reads the timers due
+   (those at the front of the set, put in their keys' order, which is the order the look found them in) and the
+   guardians out. With nothing due and no guardian out, it looks at no creature.
+   - The fields are private to `event_ai.rs`: `Scripted::despawn_at()`, `script_despawn()` and `guardian()` read
+     them, and only `set_despawn_at`, `set_script_despawn` and `set_guardian` change them on a creature in the map,
+     each keeping the index. A creature being built sets them with `arrives_despawning_at` and
+     `arrives_a_guardian`; `Map::add_creature` notes what it arrives with, and `Map::take_creature` and a respawn
+     (`ai::respawn_as`, which takes the old life out of the slab itself) drop it. The withdrawn note of round one
+     (item 9 above) failed on setters it could not see; now a new one does not compile.
+   - A due entry is checked against its creature's own time before it is acted on, and let go if it is not it.
+2. **Regeneration** (`Map::short`, `fields::FellShort`). The look asked every creature whether its health or mana
+   was below its maximum. A unit's fields already kept that as a flag; now, as the flag turns true, the fields push
+   their GUID to a list their map gave them (`Fields::tells_short`, set by `Map::add_creature`), and regeneration
+   looks through the creatures told of and those still short. Whatever wounds a creature, and however its fields
+   were reached, the fields tell of it themselves: there is no note for a caller to forget.
+3. **A flight's end and a call for help** (`Map::fleeing`, `Map::calling`): each was a look through every creature
+   while any creature of the map fled or called (`RareStates`' `flee` and `assist`). The three places that set a
+   creature fleeing, and the one that queues a call, noted the flag; they now note the creature.
+4. **The leash clocks' sweep** (`Leashes::holders`): every ten seconds, while any clock was shared, through every
+   creature for the clocks held. `share_leash`, the only place that gives a clock (`Engagement::clock` is private
+   to its module now), notes its holder.
+5. **Four looks an event or a turn sets off**: a heal's threat (`combat::heal_threat`, a look through every
+   creature for each heal landed), a creature forgotten by those fighting it (`ai::forget`), the attacker that
+   keeps a creature in its fight (`ai::attacker_of`) and a linked feign death's peer still fighting
+   (`event_ai::feign_tick`) go through `Map::awake`: a creature with a threat list, or attacking, is awake.
+
+**Exactness.** Nothing changes when anything happens: each shortcut finds what the look it replaces found, in the
+same order, and debug builds check it against that look every time, as round one's do. `update_despawns` also
+checks, every update, that the index is exactly what the creatures have, so a time set past the setters is refused
+at the next update, not when it would have been missed
+(`a_despawn_time_the_index_lacks_is_refused_at_the_next_update`). `src/game/tests_perf_due.rs` has the rest: a
+timer and a script's despawn come on the first update at or past their time and not the one before, several due
+together go in the creatures' order, the index is what the creatures have through each thing that changes one (a
+summon arriving, the setters, a fight's end, a death, a creature leaving, a respawn, a guardian and its summoner's
+going), a hurt creature no one sees regenerates on the updates it did, a flight ends at its time, a clock goes at
+the sweep after its last holder lets go; and with a crowd about that has nothing waiting, no creature is looked at
+(`Despawns::looked`, the sets' sizes).
+
+**For whoever changes this code,** besides round one's rules: a summon's time, a script's despawn and a guardian
+are set through `event_ai`'s setters; a creature set fleeing is noted first (`Map::note_fleeing`), a caller for help
+with `map.calling.insert`; a leash clock is given by `share_leash`. A debug build names the one missed.
+
+### Measured
+
+peon's run of 40 bots in Deathknell on the performance slot (the server on four cores of its own, peon on four
+more): `peon run start --zone deathknell --route restedxp --life --speed 25 --bots 40 --hunt-secs 3600`, 3,700
+seconds of the world's clock in 148 of the machine's, master's binary (`7cc439de`) and this branch's, one run
+each (the feign death's look of item 5 was changed after the run; no creature of it feigns). Every time in the
+stats file is on the world's clock; divided by the speed, it is what the map's thread
+spent, in microseconds an update (`steps_us` over the updates; a tick's budget is 2,000 at this speed):
+
+| Eastern Kingdoms: 40 players, 285 creatures awake of 23,346 | Before | After |
+|---|---|---|
+| `despawns` | 391.3 | **0.6** |
+| `creatures' combat` | 90.9 | **9.1** |
+| `creatures` (the turns of those awake) | 122.4 | 121.0 |
+| `the dead` | 8.9 | 6.4 |
+| `scripts`, `escorts` | 0.1 | 0.1 |
+| The update, mean | 1,512 | **984** |
+| The update's p50 / p99, ms of the world's clock | 33.1 / 75.0 | **20.1 / 65.4** |
+| Updates late (over 50 ms of the world's clock) | 15.1% | **2.6%** |
+| The map's thread busy | 76% | **49%** |
+
+| Kalimdor: no one, nothing awake of 27,345 | Before | After |
+|---|---|---|
+| `despawns` | 431.7 | **2.6** |
+| `creatures' combat` | 86.7 | **1.2** |
+| The update, mean | 1,002 | **457** |
+| The map's thread busy | 51% | **23%** |
+
+The process took 226.5 CPU seconds before and 145.6 after (1.55 cores of the machine's time to 0.99). The bots
+did the same: a mean level of 3.92 and 3.90 at the end, 71 and 69 kills a bot an hour, 2 and 3 deaths. One run of
+each, so the steps this branch did not touch differ by the runs' spread (`auras` 261 and 215, `values` 159 and
+154); the two steps above are outside it by one and two orders.
+
+Kalimdor's 2.6 is its 19 guardians, out since its spawns summoned them, asked each update whether their summoner
+is still there; Eastern Kingdoms has none at rest, and a dozen creatures that spawn short of health or mana they
+never regenerate (`the_real_continents_at_rest_have_next_to_nothing_waiting`, in the extended suite, bounds both).
+
+### What is left
+
+- **The creatures' turns** (`creatures`, 121 µs an update for 285 awake: 0.42 µs a creature) are now the
+  dearest of these steps, and are the creatures' own work, by what is awake: their events' timers, their look for
+  enemies every half second, their fights and walks. Not profiled (this machine has no profiler): a turn looks
+  its creature up by GUID a dozen times or more, and one that carried the creature's key would look up less, a
+  change to most of `ai.rs`. In these steps' own files the one look through every creature left outside a
+  dungeon is a script's search for a despawned creature by its entry (`scripts::creatures_near`, when it is
+  asked for the dead too), as a script runs it.
+- **The guardians** are asked every update while any is out (Kalimdor's 19: 2.6 µs). Asked only as a creature
+  leaves the map, they would cost nothing at rest; but a guardian's summoner is a public field set in a dozen
+  places, and the look would have to hear of each.
+- **The dead** (`ai::update_dead`) go through the map's dead every update, 6 to 9 µs with the run's corpses about:
+  each for its respawn's and its corpse's time, and a flyer's corpse for its fall. A queue by the next of those
+  times would take the hyperspawn's changes to them into account.
+- **A dungeon's zone pulses** are still a look through every creature of the copy, every update: a few hundred
+  creatures, on a map with players in it.
+- **The debug checks** cost the tests a look through every creature for each shortcut, as before:
+  `update_despawns` four where it was three.

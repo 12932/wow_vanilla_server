@@ -1166,9 +1166,7 @@ async fn a_summons_despawn_type_decides_its_time_its_death_and_its_corpse() {
             };
             let due = |m: &mut Map, g: Guid| {
                 let now = m.now;
-                if let Some(s) = event_ai::scripted_mut(m, g) {
-                    s.despawn_at = Some(now);
-                }
+                event_ai::set_despawn_at(m, g, Some(now));
                 event_ai::update_despawns(m);
             };
             // 'G' gone, 'C' a corpse, 'A' alive, 'W' waiting, 'R' its time
@@ -1177,7 +1175,7 @@ async fn a_summons_despawn_type_decides_its_time_its_death_and_its_corpse() {
                 None => 'G',
                 Some(c) if !c.alive() => {
                     if event_ai::scripted(m, g)
-                        .is_some_and(|s| s.despawn_at.is_some_and(|t| t > m.now))
+                        .is_some_and(|s| s.despawn_at().is_some_and(|t| t > m.now))
                     {
                         'R'
                     } else {
@@ -1186,7 +1184,7 @@ async fn a_summons_despawn_type_decides_its_time_its_death_and_its_corpse() {
                 }
                 Some(_) => {
                     if event_ai::scripted(m, g)
-                        .is_some_and(|s| s.despawn_at.is_some_and(|t| t > m.now))
+                        .is_some_and(|s| s.despawn_at().is_some_and(|t| t > m.now))
                     {
                         'W'
                     } else {
@@ -1196,7 +1194,7 @@ async fn a_summons_despawn_type_decides_its_time_its_death_and_its_corpse() {
             };
             let timed = {
                 let g = new(m);
-                let t = event_ai::scripted(m, g).is_some_and(|s| s.despawn_at.is_some());
+                let t = event_ai::scripted(m, g).is_some_and(|s| s.despawn_at().is_some());
                 due(m, g);
                 (t, what(m, g))
             };
@@ -1208,9 +1206,7 @@ async fn a_summons_despawn_type_decides_its_time_its_death_and_its_corpse() {
             };
             let (death, dead_due) = {
                 let g = new(m);
-                if let Some(s) = event_ai::scripted_mut(m, g) {
-                    s.despawn_at = None;
-                }
+                event_ai::set_despawn_at(m, g, None);
                 crate::game::map::combat::deal_damage(m, ga, g, 10_000_000);
                 let death = what(m, g);
                 if m.creature(g).is_some() {
@@ -1221,11 +1217,9 @@ async fn a_summons_despawn_type_decides_its_time_its_death_and_its_corpse() {
             let restarts = {
                 let g = new(m);
                 crate::game::map::ai::attacked(m, g, ga);
-                if let Some(s) = event_ai::scripted_mut(m, g) {
-                    s.despawn_at = None;
-                }
+                event_ai::set_despawn_at(m, g, None);
                 event_ai::combat_stopped(m, g, false);
-                event_ai::scripted(m, g).is_some_and(|s| s.despawn_at.is_some())
+                event_ai::scripted(m, g).is_some_and(|s| s.despawn_at().is_some())
             };
             rows.push((kind, timed.0, timed.1, fighting, death, dead_due, restarts));
         }

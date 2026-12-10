@@ -63,7 +63,7 @@ fn extras(m: &Map) -> &av_quests::Extras {
 /// minutes.
 fn alone(m: &Map, g: Guid) -> (u32, bool, bool, bool) {
     let s = event_ai::scripted(m, g);
-    let goes = s.and_then(|s| s.despawn_at).is_some_and(|t| {
+    let goes = s.and_then(|s| s.despawn_at()).is_some_and(|t| {
         let left = t.saturating_duration_since(m.now).as_secs();
         (590..=600).contains(&left)
     });

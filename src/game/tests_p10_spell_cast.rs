@@ -781,6 +781,9 @@ async fn mana_given_is_half_its_worth_in_threat() {
             kit::set_power(m, a, 0, 1_000);
             let k = kit::dummy(m, a, 60, 3.0);
             m.creature_mut(k).unwrap().threat = vec![(a, 0.0)];
+            // Its list set by hand: the map is told, as what lists her
+            // there tells it (`heal_threat` looks through those awake).
+            m.note_fighting(k);
             let threat = |m: &Map| {
                 m.creature(k)
                     .and_then(|c| c.threat.iter().find(|(g, _)| *g == a).map(|(_, t)| *t))

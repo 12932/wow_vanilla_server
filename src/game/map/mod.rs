@@ -634,6 +634,9 @@ pub struct Map {
     pub instance: instance_script::State,
     /// Creatures whose spawned events run at the next update.
     pub ai_spawned: Vec<Guid>,
+    /// The creatures' despawns waiting, by when they are due
+    /// (`event_ai::update_despawns`).
+    pub despawns: event_ai::Despawns,
     /// Creatures by the spawn they came from.
     pub by_spawn: AHashMap<u32, Guid>,
     /// Objects a script changed that go back: (when, object, state; MAX
@@ -684,6 +687,21 @@ pub struct Map {
     /// creature's cast go through it, where they went through every
     /// creature while any on the map cast (review 5's combat 6).
     pub casting: ahash::AHashSet<Guid>,
+    /// Creatures that may be fleeing (`Engagement::flee`): every creature
+    /// that is, and some that were. What sets one fleeing notes it first
+    /// ([`Map::note_fleeing`]), as `Map::add_creature` notes one that
+    /// arrives fleeing; `Map::fleeing_where` lets go of those not. The
+    /// update's look for a flight that is over goes through it, where it
+    /// went through every creature while any on the map fled.
+    pub fleeing: ahash::AHashSet<Guid>,
+    /// Creatures that may have a call for help on its way
+    /// (`Engagement::assist`), as `fleeing`: `assistance::drawn_in` notes
+    /// its caller, and `Map::calling_where` lets go of those with none.
+    pub calling: ahash::AHashSet<Guid>,
+    /// Creatures that may be short of health or mana: every creature that
+    /// is, and some that were (`creature_combat::regenerate`,
+    /// [`Map::short_where`]).
+    pub short: creature_combat::Short,
     /// Escort and follower quests under way.
     pub escorts: Vec<escorts::Active>,
     /// The Elemental Invasion's rifts and their invaders.
@@ -1448,6 +1466,7 @@ impl Map {
             bosses: Default::default(),
             instance,
             ai_spawned: Vec::new(),
+            despawns: event_ai::Despawns::default(),
             by_spawn: AHashMap::new(),
             object_resets: Vec::new(),
             script_groups: AHashMap::new(),
@@ -1462,6 +1481,9 @@ impl Map {
             awake: Awake::default(),
             with_auras: ahash::AHashSet::new(),
             casting: ahash::AHashSet::new(),
+            fleeing: ahash::AHashSet::new(),
+            calling: ahash::AHashSet::new(),
+            short: creature_combat::Short::default(),
             escorts: Vec::new(),
             rifts: AHashMap::new(),
             rifts_checked_at: None,
@@ -2770,6 +2792,84 @@ impl Map {
         found
     }
 
+    /// `g` may flee from now (`Engagement::flee`): noted before it is set.
+    pub fn note_fleeing(&mut self, g: Guid) {
+        self.fleeing.insert(g);
+    }
+
+    /// [`Map::awake_where`] for the creatures fleeing (`fleeing`): `pred`
+    /// takes only creatures in a flight.
+    pub fn fleeing_where<T: PartialEq + std::fmt::Debug>(
+        &mut self,
+        pred: impl Fn(&Creature) -> bool,
+        out: impl Fn(usize, &Creature) -> T,
+    ) -> Vec<T> {
+        let found = members_where(
+            &mut self.fleeing,
+            &self.creatures,
+            &self.creature_by_guid,
+            |c| c.engagement.flee.is_some(),
+            &pred,
+            &out,
+        );
+        debug_assert_eq!(
+            found,
+            every_creature_where(&self.creatures, &pred, &out),
+            "{}: a creature flees but isn't in Map::fleeing",
+            self.key
+        );
+        found
+    }
+
+    /// [`Map::awake_where`] for the creatures with a call for help on its
+    /// way (`calling`): `pred` takes only creatures with one.
+    pub fn calling_where<T: PartialEq + std::fmt::Debug>(
+        &mut self,
+        pred: impl Fn(&Creature) -> bool,
+        out: impl Fn(usize, &Creature) -> T,
+    ) -> Vec<T> {
+        let found = members_where(
+            &mut self.calling,
+            &self.creatures,
+            &self.creature_by_guid,
+            |c| !c.engagement.assist.is_empty(),
+            &pred,
+            &out,
+        );
+        debug_assert_eq!(
+            found,
+            every_creature_where(&self.creatures, &pred, &out),
+            "{}: a creature calls for help but isn't in Map::calling",
+            self.key
+        );
+        found
+    }
+
+    /// [`Map::awake_where`] for the creatures short of health or mana
+    /// (`short`): `pred` takes only creatures whose fields are below their
+    /// maximum.
+    pub fn short_where<T: PartialEq + std::fmt::Debug>(
+        &mut self,
+        pred: impl Fn(&Creature) -> bool,
+        out: impl Fn(usize, &Creature) -> T,
+    ) -> Vec<T> {
+        let found = members_where(
+            self.short.members(),
+            &self.creatures,
+            &self.creature_by_guid,
+            |c| c.fields.below_max(),
+            &pred,
+            &out,
+        );
+        debug_assert_eq!(
+            found,
+            every_creature_where(&self.creatures, &pred, &out),
+            "{}: a creature is short of health or mana but isn't in Map::short",
+            self.key
+        );
+        found
+    }
+
     pub fn gameobject(&self, guid: Guid) -> Option<&GameObject> {
         self.gameobject_by_guid
             .get(&guid)
@@ -2864,6 +2964,15 @@ impl Map {
         if c.caster.casting.is_some() {
             self.casting.insert(guid);
         }
+        self.despawns.arrived(guid, c.scripted.as_deref());
+        if c.engagement.flee.is_some() {
+            self.fleeing.insert(guid);
+        }
+        if !c.engagement.assist.is_empty() {
+            self.calling.insert(guid);
+        }
+        self.short.arrived(&mut c);
+        self.leashes.arrived(&c);
         let at = c.position;
         if self.record.is_some() && c.spawn_guid.is_none() {
             let by = c
@@ -2962,6 +3071,7 @@ impl Map {
             self.own_counters.remove(&(false, n));
         }
         let mut c = self.creatures.try_remove(key)?;
+        self.despawns.left(guid, c.scripted.as_deref());
         if let Some(s) = c.spawn_guid
             && self.by_spawn.get(&s) == Some(&guid)
         {

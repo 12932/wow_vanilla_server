@@ -106,9 +106,7 @@ fn summon(m: &mut Map, summoner: Guid, ms: u64, kind: i32) -> Guid {
 /// Its time has come.
 fn due(m: &mut Map, g: Guid) {
     let past = m.now - Duration::from_millis(1);
-    if let Some(s) = event_ai::scripted_mut(m, g) {
-        s.despawn_at = Some(past);
-    }
+    event_ai::set_despawn_at(m, g, Some(past));
     event_ai::update_despawns(m);
 }
 

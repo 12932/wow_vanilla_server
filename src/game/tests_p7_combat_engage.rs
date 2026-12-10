@@ -170,13 +170,17 @@ async fn a_summon_that_waits_out_fights_starts_its_time_again_after_one() {
                 let s = crate::game::map::event_ai::scripted_mut(m, g).unwrap();
                 s.despawn_type = kind;
                 s.despawn_after = Some(Duration::from_secs(10));
-                s.despawn_at = Some(start + Duration::from_secs(10));
+                crate::game::map::event_ai::set_despawn_at(
+                    m,
+                    g,
+                    Some(start + Duration::from_secs(10)),
+                );
                 g
             };
             let at = |m: &Map, g: Guid| {
                 m.creature(g)
                     .and_then(|c| c.scripted.as_deref())
-                    .and_then(|s| s.despawn_at)
+                    .and_then(|s| s.despawn_at())
             };
             let waits = summon(m, 1, 0.0);
             let timed = summon(m, 3, 5.0);

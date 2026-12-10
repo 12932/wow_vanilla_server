@@ -78,9 +78,11 @@ rate (20 a second, unless a map falls behind). Pick a set in the frame list at t
   - A zone each update step, named by the step (`players`, `gear`, `auras`, `despawns`, `creatures`, `visibility`,
     `values`, `batches`, ...), from `Map::step`. Every step is one, so a slow update is a slow step, by name.
   - Inside the steps where an update's time goes (a capture of 100 bots, below):
-    - `despawns`: `scripts' despawns`, `orphaned guardians` and `despawn timers`, each a look through every creature.
+    - `despawns`: `scripts' despawns`, `orphaned guardians` and `despawn timers`, each with how many creatures it
+      looked at as its value (those due, the guardians out: `event_ai::Despawns`), and `spawned events`.
     - `values`: `values: players`, `values: game objects`, `values: creatures` (every creature, for its dirty flag).
-    - `creatures' combat`: `regeneration`, `leashes`, `watching for enemies`, `assistance`.
+    - `creatures' combat`: `regeneration`, `leashes` (with `leashes swept` in it, every ten seconds while a
+      clock is shared), `watching for enemies`, `assistance`.
     - `auras`: `units with auras`, its value the number of units looked at.
     - `creatures`: `creatures' turns`, one zone for all their turns, its value how many took one.
     - `visibility`: `objects refreshed`, its value how many.

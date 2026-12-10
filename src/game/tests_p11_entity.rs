@@ -100,7 +100,7 @@ async fn a_creatures_guardian_gives_no_experience_but_its_credit_once_and_no_loo
         let guardian = m
             .creature(imp)
             .and_then(|c| c.scripted.as_deref())
-            .is_some_and(|s| s.guardian);
+            .is_some_and(|s| s.guardian());
         let before = xp(m, ga);
         crate::game::map::combat::kill(m, ga, imp);
         let gained = xp(m, ga) - before;

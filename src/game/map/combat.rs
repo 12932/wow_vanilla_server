@@ -595,7 +595,7 @@ pub fn kill_options(map: &Map, victim: Guid) -> KillXp {
         no_xp: controlled || summoned || t.is_some_and(|t| t.static_flags1 & 0x2 != 0),
         // A pet, a totem or a guardian: a creature's guardian made a
         // creature of its own (`pets::wild`) is mangos's `GUARDIAN_PET`.
-        pet_victim: c.pet.is_some() || c.scripted.as_deref().is_some_and(|s| s.guardian),
+        pet_victim: c.pet.is_some() || c.scripted.as_deref().is_some_and(|s| s.guardian()),
     }
 }
 
@@ -3156,11 +3156,13 @@ pub fn heal_threat(map: &mut Map, healer: Guid, healed: Guid, spell: u32, gained
         .threat
         .get(&spell)
         .map_or(1.0, |(_, m)| m.max(0.0));
+    // One with a threat list is awake.
     let fighting: Vec<Guid> = map
-        .creatures
-        .iter()
-        .filter(|(_, c)| c.alive() && c.threat.iter().any(|(t, _)| *t == healed))
-        .map(|(_, c)| c.guid)
+        .awake_where(
+            |c| c.alive() && c.threat.iter().any(|(t, _)| *t == healed),
+            |_, c| c.guid,
+        )
+        .into_iter()
         .filter(|c| can_attack(map, *c, healer))
         .collect();
     if fighting.is_empty() {

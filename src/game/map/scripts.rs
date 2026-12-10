@@ -1118,7 +1118,7 @@ pub fn summon(
         s.despawn_after = Some(after);
         s.despawn_type = kind;
         if event_ai::timer_at_spawn(kind) {
-            s.despawn_at = Some(map.now + after);
+            s.arrives_despawning_at(Some(map.now + after));
         }
     }
     let g = map.add_creature(c);
@@ -1767,9 +1767,8 @@ fn command(map: &mut Map, step: &ScriptStep, source: Guid, target: Guid) -> bool
             }
             let respawn = (d2 > 0).then(|| Duration::from_secs(u64::from(d2)));
             if d1 > 0 {
-                if let Some(s) = event_ai::scripted_mut(map, g) {
-                    s.script_despawn = Some((now + Duration::from_millis(u64::from(d1)), respawn));
-                }
+                let at = now + Duration::from_millis(u64::from(d1));
+                event_ai::set_script_despawn(map, g, Some((at, respawn)));
             } else {
                 despawn_with(map, g, respawn);
             }

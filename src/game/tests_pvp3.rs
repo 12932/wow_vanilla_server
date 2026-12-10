@@ -462,7 +462,7 @@ async fn the_rams_ride_out_eight_strong_and_fall_in_behind_their_commander() {
                     .collect::<Vec<_>>(),
                 riders
                     .iter()
-                    .all(|r| event_ai::scripted(m, *r).is_some_and(|s| s.despawn_at.is_some())),
+                    .all(|r| event_ai::scripted(m, *r).is_some_and(|s| s.despawn_at().is_some())),
             )
         })
         .await

@@ -56,8 +56,8 @@ async fn a_creatures_demon_is_at_its_level_less_the_offset_for_the_spells_time()
                 let s = c.scripted.as_deref().unwrap();
                 out.push((
                     c.fields.get_u32(UNIT_FIELD_LEVEL),
-                    s.summoner == Some(summoner) && s.guardian,
-                    s.despawn_at.map(|t| t - now),
+                    s.summoner == Some(summoner) && s.guardian(),
+                    s.despawn_at().map(|t| t - now),
                 ));
             }
             out
