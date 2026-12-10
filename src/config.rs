@@ -1027,12 +1027,15 @@ settings! {
     /// spawn over it, to `max_factor`, never under `floor_secs`. A kill
     /// that heats a pocket brings its waiting dead's respawns forward too.
     /// Rares, elites, bosses, named creatures (a template with
-    /// one spawn on its map), quest givers, scripted creatures and summons
+    /// one spawn on its map, or one its pool keeps one of up), quest
+    /// givers, scripted creatures and summons
     /// are left as they are, but for a named creature with a crowd
     /// waiting on it: `named_crowd` living players within `named_yards`
     /// of its home bring it back `named_secs` after its death. A GM's
     /// `.hyperspawn` shows the pocket they stand in and the named
-    /// creature nearest them.
+    /// creature nearest them. `zones` takes whole zones past the starting
+    /// areas, and `named_ranks` the named elites and rares a run lists:
+    /// both empty unless a run sets them.
     pub struct HyperspawnConfig in "hyperspawn" {
         /// Hyperspawn on.
         enabled: bool = true, Any, Live, "";
@@ -1044,6 +1047,13 @@ settings! {
         /// 358 Brambleblade Ravine; 154 Deathknell and 155 Night Web's
         /// Hollow.
         areas: Vec<u32> = vec![9, 34, 59, 132, 188, 256, 257, 363, 365, 220, 221, 358, 154, 155], Any, Live, "";
+        /// The zones it is on in whole (`AreaTable.dbc`'s zones, as the
+        /// navmesh gives a point's): a spawn is taken by its zone as well
+        /// as by `areas`, the zone's own ground, its subzones and its
+        /// caves' ends alike (12 is all of Elwynn Forest, 17 the Barrens).
+        /// None by default: hyperspawn is the starting areas' unless a
+        /// load test's run lists the zones its bots quest in.
+        zones: Vec<u32> = Vec::new(), Any, Live, "";
         /// The shortest respawn it gives, in seconds (the global 5 s floor
         /// is not its).
         floor_secs: f32 = 2.0, Clamp(0.0, 3600.0), Live, "";
@@ -1080,8 +1090,11 @@ settings! {
         /// Living players within `named_yards` of a named creature's home
         /// at which it comes back `named_secs` after its death, not at its
         /// normal time: there when it dies, or gathered while it waits.
-        /// Rank, quest givers, scripts and summons exempt it as they do
-        /// the rest. 0 turns this off.
+        /// One its pool keeps one of up (Lakota'mani's four places) has
+        /// each of the pool's places for a home: a player by any counts,
+        /// and the pool picks where it comes back. Rank (but for
+        /// `named_ranks`), quest givers, scripts and summons exempt it as
+        /// they do the rest. 0 turns this off.
         named_crowd: u32 = 6, Clamp(0.0, 10_000.0), Live, "";
         /// Seconds from a named creature's death to its respawn with such
         /// a crowd about (never longer than its normal respawn). Its
@@ -1096,6 +1109,14 @@ settings! {
         /// stands in the deep end of the Burning Blade Coven, which the
         /// navmesh gives Durotar's own id. Only a named creature is taken.
         named_also: Vec<u32> = vec![3183], Any, Live, "";
+        /// The ranks (`creature_template.rank`: 1 elite, 2 rare elite, 3
+        /// boss, 4 rare) whose named creatures the named rule takes as it
+        /// does a normal one: `[1]` brings Vagash or Hogger back
+        /// `named_secs` after their death for a crowd. None by default:
+        /// elites and rares keep their own time (a rare back in 15 s is a
+        /// source of loot). The kill rate takes no rank but normal
+        /// whatever is listed.
+        named_ranks: Vec<u32> = Vec::new(), Any, Live, "";
     }
 }
 

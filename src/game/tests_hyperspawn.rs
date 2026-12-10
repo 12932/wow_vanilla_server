@@ -21,36 +21,36 @@ use crate::game::harness::{self, Client};
 use crate::game::map::creature::Life;
 use crate::game::map::{Map, MapKey, ai, hyperspawn, professions};
 
-const START: (f32, f32, f32) = (-8949.95, -132.493, 83.5312);
-const KOBOLD: u32 = 2100;
+pub(super) const START: (f32, f32, f32) = (-8949.95, -132.493, 83.5312);
+pub(super) const KOBOLD: u32 = 2100;
 const ELITE: u32 = 2101;
 const RARE: u32 = 2102;
-const NAMED: u32 = 2103;
+pub(super) const NAMED: u32 = 2103;
 const GIVER: u32 = 2104;
-const CHEST: u32 = 2110;
-const QUEST_ITEM: u32 = 2120;
-const NORTHSHIRE: u32 = 9;
-const ELWYNN: u32 = 12;
-const DUROTAR: u32 = 14;
+pub(super) const CHEST: u32 = 2110;
+pub(super) const QUEST_ITEM: u32 = 2120;
+pub(super) const NORTHSHIRE: u32 = 9;
+pub(super) const ELWYNN: u32 = 12;
+pub(super) const DUROTAR: u32 = 14;
 /// Yarrog Baneshadow, the Burning Blade Coven's named one.
 const YARROG: u32 = 3183;
 /// The kobolds' spawns, 1 to 8; the exempt ones' after.
-const KOBOLDS: std::ops::RangeInclusive<u32> = 1..=8;
-const ELITES: [u32; 2] = [20, 21];
+pub(super) const KOBOLDS: std::ops::RangeInclusive<u32> = 1..=8;
+pub(super) const ELITES: [u32; 2] = [20, 21];
 const RARES: [u32; 2] = [22, 23];
-const THE_NAMED: u32 = 24;
+pub(super) const THE_NAMED: u32 = 24;
 const GIVERS: [u32; 2] = [25, 26];
 const CHESTS: std::ops::RangeInclusive<u32> = 1..=4;
-const FIVE_MINUTES: Duration = Duration::from_secs(300);
-const THREE_MINUTES: Duration = Duration::from_secs(180);
-const FIFTEEN_SECONDS: Duration = Duration::from_secs(15);
+pub(super) const FIVE_MINUTES: Duration = Duration::from_secs(300);
+pub(super) const THREE_MINUTES: Duration = Duration::from_secs(180);
+pub(super) const FIFTEEN_SECONDS: Duration = Duration::from_secs(15);
 /// The copper the named one carries.
 const GOLD: u32 = 50;
 
 /// One pocket east of the start (the 50-yard square from x -8950 and y
 /// -150): eight kobolds, two elites, two rares, a named one and two quest
 /// givers, all at five minutes; four quest chests at three.
-fn data() -> GameData {
+pub(super) fn data() -> GameData {
     let mut d = GameData::empty();
     let template = |entry, name: &str, rank, npc_flags| CreatureTemplate {
         entry,
@@ -177,7 +177,7 @@ async fn world() -> (Arc<Realm>, Client, Guid, crate::game::map::MapHandle) {
 }
 
 /// The creature of spawn `s`, as it is now.
-fn of_spawn(m: &Map, s: u32) -> Guid {
+pub(super) fn of_spawn(m: &Map, s: u32) -> Guid {
     m.creatures
         .iter()
         .find(|(_, c)| c.spawn_guid == Some(s))
@@ -187,7 +187,7 @@ fn of_spawn(m: &Map, s: u32) -> Guid {
 
 /// Every creature and object of the map in `area` (the tests have no
 /// navmesh: what hyperspawn falls back on).
-fn place_in(m: &mut Map, area: u32) {
+pub(super) fn place_in(m: &mut Map, area: u32) {
     for (_, c) in m.creatures.iter_mut() {
         c.zone_area = Some((ELWYNN, area));
     }
@@ -197,7 +197,7 @@ fn place_in(m: &mut Map, area: u32) {
 }
 
 /// Spawn `s` killed by `by`: how long until it comes back.
-fn kill(m: &mut Map, s: u32, by: Guid) -> Duration {
+pub(super) fn kill(m: &mut Map, s: u32, by: Guid) -> Duration {
     let g = of_spawn(m, s);
     ai::die(m, g, by);
     match m.creature(g).map(|c| c.life) {
@@ -207,7 +207,7 @@ fn kill(m: &mut Map, s: u32, by: Guid) -> Duration {
 }
 
 /// Every dead creature back now, in `area`.
-fn bring_back(m: &mut Map, area: u32) {
+pub(super) fn bring_back(m: &mut Map, area: u32) {
     let now = m.now;
     for (_, c) in m.creatures.iter_mut() {
         if let Life::Dead { respawn_at, .. } = &mut c.life {
@@ -220,7 +220,7 @@ fn bring_back(m: &mut Map, area: u32) {
 
 /// The kobolds killed `rounds` times over, each brought back at once:
 /// their respawns, in order.
-fn rounds(m: &mut Map, by: Guid, area: u32, rounds: usize) -> Vec<Duration> {
+pub(super) fn rounds(m: &mut Map, by: Guid, area: u32, rounds: usize) -> Vec<Duration> {
     let mut out = Vec::new();
     for _ in 0..rounds {
         for s in KOBOLDS {
@@ -333,7 +333,7 @@ async fn a_pockets_first_kills_come_back_as_it_heats() {
 }
 
 /// The dead creature of spawn `s`.
-fn of_dead(m: &Map, s: u32) -> Guid {
+pub(super) fn of_dead(m: &Map, s: u32) -> Guid {
     m.creatures
         .iter()
         .find(|(_, c)| c.spawn_guid == Some(s) && !c.alive())
@@ -377,7 +377,7 @@ async fn elites_rares_named_and_quest_givers_are_exempt() {
         .await
         .unwrap();
     assert_eq!(before.factor, 150.0, "the pocket is at its most");
-    assert_eq!(before.spawns, 8, "only the kobolds count");
+    assert_eq!(before.spawns, 8.0, "only the kobolds count");
     assert!(times.iter().all(|t| *t == FIVE_MINUTES), "{times:?}");
     assert_eq!(before, after, "their kills don't count");
 }
@@ -450,7 +450,7 @@ async fn a_hastened_corpse_with_loot_holds_its_respawn() {
 
 /// The chests' respawns as each is looted, `rounds` times over, each back
 /// at once.
-fn loot_rounds(m: &mut Map, by: Guid, rounds: usize) -> Vec<Duration> {
+pub(super) fn loot_rounds(m: &mut Map, by: Guid, rounds: usize) -> Vec<Duration> {
     let mut out = Vec::new();
     for _ in 0..rounds {
         place_in(m, NORTHSHIRE);
@@ -527,7 +527,7 @@ async fn hyperspawn_shows_the_pocket_where_the_gm_stands() {
 
 /// `n` more players at the start, 29 yards from the named creature's home:
 /// with Alice, the crowd about it.
-async fn others(realm: &Arc<Realm>, n: u8) -> Vec<Client> {
+pub(super) async fn others(realm: &Arc<Realm>, n: u8) -> Vec<Client> {
     let mut out = Vec::new();
     for k in 0..n {
         let mut c = Client::connect(realm, &format!("B{k}"));
@@ -546,7 +546,7 @@ fn shift(m: &mut Map, who: &[Guid], dx: f32) {
 }
 
 /// How long until the dead creature `g` comes back.
-fn left(m: &Map, g: Guid) -> Duration {
+pub(super) fn left(m: &Map, g: Guid) -> Duration {
     match m.creature(g).map(|c| c.life) {
         Some(Life::Dead { respawn_at, .. }) => respawn_at.saturating_duration_since(m.now),
         _ => panic!("still dead"),

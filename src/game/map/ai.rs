@@ -741,6 +741,14 @@ fn respawn_as(map: &mut Map, g: Guid, beside: bool) {
                 respawn_at: corpse_until,
             };
         }
+        // Nor its spawn's creature: a pool that picks the same place again
+        // must find it empty (it took the corpse for the spawn still there
+        // and put nothing out: one of a pool, hastened, was gone for good).
+        if let Some(sg) = spawn_guid
+            && map.by_spawn.get(&sg) == Some(&g)
+        {
+            map.by_spawn.remove(&sg);
+        }
     } else if !despawned {
         despawn_from_view(map, g);
         if let Some(s) = summoner {
