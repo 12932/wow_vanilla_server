@@ -31,8 +31,10 @@ fn kind_of(s: &SpellTemplate, h: &Holder, other: &SpellTemplate) -> bool {
 
 fn units(map: &mut Map) -> Vec<Guid> {
     let mut units: Vec<Guid> = map.players.keys().copied().collect();
-    // Of the creatures, only those with auras can have one to end.
-    units.extend(map.with_auras_where(|c| !c.auras.is_empty(), |_, c| c.guid));
+    // Of the creatures, only those under such an aura can have one to
+    // end: those the map keeps as that, not every creature with auras (a
+    // continent's thousands, looked through at every death).
+    units.extend(crate::game::map::aura_index::single_targets(map));
     units
 }
 

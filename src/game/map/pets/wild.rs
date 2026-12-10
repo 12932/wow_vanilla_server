@@ -279,15 +279,12 @@ pub(super) fn guardians_of(map: &Map, owner: Guid, entry: u32) -> Vec<Guid> {
     if let Some(p) = map.players.get(&owner) {
         return p.owned.guardians.iter().copied().filter(of_entry).collect();
     }
-    let mut out: Vec<Guid> = map
-        .creatures
-        .iter()
-        .filter(|(_, c)| {
-            c.owner == Some(owner) && c.pet.as_deref().is_some_and(|p| p.kind == Kind::Guardian)
-        })
-        .map(|(_, c)| c.guid)
-        .filter(of_entry)
-        .collect();
+    let mut out: Vec<Guid> = super::pets_where(map, |c| {
+        c.owner == Some(owner) && c.pet.as_deref().is_some_and(|p| p.kind == Kind::Guardian)
+    })
+    .into_iter()
+    .filter(of_entry)
+    .collect();
     let summoned = event_ai::scripted(map, owner)
         .map(|s| s.summoned.clone())
         .unwrap_or_default();

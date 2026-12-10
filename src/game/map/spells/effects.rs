@@ -2370,13 +2370,10 @@ pub fn refresh_area_auras(map: &mut Map) {
     // or pet holds of its own (Grounding Totem's magnet), for its master's
     // party.
     type Source = (Guid, u32, Vec<(usize, i32)>, Option<std::time::Instant>);
-    let owned: Vec<Guid> = map
-        .creatures
-        .iter()
-        .filter(|(_, c)| c.alive() && !c.auras.is_empty())
-        .map(|(_, c)| c.guid)
-        .filter(|g| crate::game::map::pets::owner_of(map, *g).is_some())
-        .collect();
+    // Of the creatures, those the map keeps as holding an area aura of
+    // their own: the others would give no source below.
+    let owned: Vec<Guid> =
+        crate::game::map::aura_index::area_sources(map, |c| c.alive() && c.owner.is_some());
     // Read in place: only the party auras' own holders are taken.
     let party_aura = |spell: u32| {
         data.spells.get(spell).is_some_and(|s| {

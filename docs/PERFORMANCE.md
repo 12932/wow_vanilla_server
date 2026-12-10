@@ -95,7 +95,8 @@ and after that commit.
 3. **Fields say whether they changed** (`fields.rs`, `update.rs`): a flag beside the dirty mask, so the update's
    question to every object needn't read the mask on the heap; a clean mask isn't cleared again, and `values_block`
    says nothing for fields with nothing changed (a player's every item, every update). Idle 0.185 to 0.165 cores.
-4. **Rare states skip their looks** (`RareStates`, `Map::rare`): a charge, a flight, a dungeon-wide pulse (withdrawn
+4. **Rare states skip their looks** (then `RareStates`, `Map::rare`; since replaced by a set a state: `Map::charging`,
+   `Map::fleeing`, `Map::calling`, `Map::pets`): a charge, a flight, a dungeon-wide pulse (withdrawn
    in 9), a call for help on its way. The update looks at every creature for one only while one may be in it; what
    puts a creature in one notes it (`add_creature` notes what a creature arrives with), and a look that finds none
    clears it. Whom creatures threaten is looked for only while some player is in a fight. Idle 0.165 to 0.124.
@@ -139,11 +140,13 @@ object is left dirty, and the two field flags against the fields. The suite runs
 on this branch merged with master (see below).
 
 **For whoever changes this code.** Putting a creature in a fight (`attacking`, `attackers`, `evading`, a feign death)
-goes through `Map::combat_mut` or calls `Map::note_fighting`. Starting a charge, a flight or a call for help sets
-`map.rare.charge`, `.flee` or `.assist` first. A cast goes through `Map::caster_mut`, an aura through
-`auras::auras_mut`, a game object's change through `Map::gameobject_mut`; making a creature a pet sets
-`map.rare.pet`; and a creature's observers are added only by `visibility::introduce`. A debug build names the note
-missing, and the map, at the first update that would have gone wrong.
+goes through `Map::combat_mut` or calls `Map::note_fighting`. Starting a flight calls
+`Map::note_fleeing` first and a call for help adds the caller to `Map::calling`; starting a charge adds the creature to `Map::charging`. A cast goes through
+`Map::caster_mut`, an aura (one put on, and any change to one) through `auras::auras_mut`, a game object's change
+through `Map::gameobject_mut`; making a creature a pet adds it to `Map::pets`; and a creature's observers are added
+only by `visibility::introduce`. A debug build names the note missing, and the map, at the first update that would
+have gone wrong. (The charge's and the pet's sets, and the aura index that `auras_mut` keeps, came later: "Auras,
+pets and charges by what is due", below.)
 
 ## After
 

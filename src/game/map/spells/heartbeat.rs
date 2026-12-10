@@ -169,6 +169,17 @@ pub fn any_due(a: &auras::Auras, now: Instant) -> bool {
         .any(|h| h.heartbeat.is_some_and(|b| due(&b, now)))
 }
 
+/// When the first of the crowd control in `a` breaks or rolls: [`any_due`]
+/// from then on (`Map::aura_index`'s clock).
+pub fn first_due(a: &auras::Auras) -> Option<Instant> {
+    a.holders
+        .iter()
+        .filter_map(|h| h.heartbeat)
+        .flat_map(|b| [b.break_at, b.next_check])
+        .flatten()
+        .min()
+}
+
 /// `g`'s crowd control that breaks now.
 pub fn update(map: &mut Map, g: Guid) {
     let now = map.now;
