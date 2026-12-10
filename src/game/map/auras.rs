@@ -3592,6 +3592,11 @@ fn tick(map: &mut Map, target: Guid, h: &Holder, a: &Aura) {
             let now = f.get_u32(UNIT_FIELD_POWER1 + power);
             let after = now.saturating_add(add).min(max);
             f.set_u32(UNIT_FIELD_POWER1 + power, after);
+            // A hunter's pet's blows follow the mood its food leaves it in
+            // (Feed Pet Effect's ticks).
+            if power == crate::game::map::pets::POWER_HAPPINESS && now != after {
+                crate::game::map::pets::mood_changed(map, target, now);
+            }
             // Logged as its own aura with its power, as mangos's
             // SendPeriodicAuraLog and Thistle Tea log a tick; a regeneration
             // isn't.

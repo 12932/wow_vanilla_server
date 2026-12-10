@@ -2764,4 +2764,82 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        world with its tiles read off the map's thread, the drill itself:
        `the_first_sent_to_dolanaars_innkeeper_is_bound_to_dolanaar` (before: bound to 9).
 
+126. **Tame Beast gives its pet** (2026-12-10; `fix/tame-beast`, from peon's hunter drill: forty level-10
+     hunters in four starting lands channelled Tame Beast over six hundred times, each for its full twenty
+     seconds, and none had a pet or was told why).
+     - **The cause**: Tame Beast (1515) puts a periodic trigger on the beast, 13535 after twenty seconds, and
+       13535 is a dummy aimed at its caster. An aura's trigger not aimed at a foe is cast by the unit the aura
+       is on, on itself (`auras::tick`), so the beast cast it, and the dummy sent the tame (13481) from the
+       beast at the beast: `hunter::tame` found no player there, said nothing, and laid the beast dead for
+       five minutes. The made-up spells of `tests_pets` aim the tick at its target, so the suite never saw it.
+     - **The tame is the hunter's**: the dummy asks whose taming it is (`hunter::taming`): the hunter
+       channelling Tame Beast at that beast, found through the Tame Beast aura on it and its caster's channel
+       (mangos's `EffectDummy` for 13535 takes the original caster and the creature of their channel object;
+       from memory, there being no checkout of it here). That hunter casts 13481 at the beast, as was meant. A
+       beast with no such hunter is not tamed. The alternative, having an aura's caster cast every trigger
+       aimed at its own caster, would change who casts the rest of them.
+     - **The wild beast goes for its spawn's time**: it lay dead for 300 s whatever its spawn; it is now
+       despawned as a script despawns one (`scripts::despawn`), quietly, to come back in its spawn's own time:
+       an Adult Plainstrider's 375 s, a Winter Wolf's 270 s (mangos's `EffectTameCreature`: `ForcedDespawn`).
+       Five minutes for every beast brought a rare one (The Rake, 9,000 s) back hours early.
+     - **Walked, and found to hold as it was**: the beast fights its tamer through the channel, whose blows
+       don't break it, the tamer's armor at none; a step or a stun breaks it, the client told
+       (`SMSG_SPELL_FAILURE`, interrupted, and a channel update of no time left), and no pet comes; a beast no
+       one tames, one above the hunter's level and another's pet are refused as the cast is asked, with
+       `SMSG_PET_TAME_FAILURE` (not tameable, too high level, already owned) and a cast result not to be
+       reported; of two hunters at one beast the first to end has it, and the other's channel ends there; the
+       pet comes at the beast's level, rebellious (1,000 loyalty points), at 166,500 of happiness, eating what
+       its family eats; a taming rod's tame still charms for its ten minutes and does its quest.
+     - Tests: `tests_tame_beast`, extended, on the real world with its clock sped up (`clock::start_at`), a
+       level-10 hunter casting 1515 through the protocol at a beast where it lives and waiting the channel
+       out: `tame_beast_run_its_course_gives_the_pet::{an_orcs_boar, a_taurens_plainstrider,
+       a_night_elfs_nightsaber, a_dwarfs_winter_wolf}` (before: no pet and the beast dead; then the
+       plainstrider and the wolf back in 300 s), `the_beast_fights_its_tamer_through_the_channel`,
+       `a_step_breaks_the_taming`, `a_stun_breaks_the_taming`, `tame_beast_is_refused_with_its_reason`,
+       `the_first_of_two_tamers_has_the_beast`, `a_rods_tame_charms_for_ten_minutes_and_does_the_quest`.
+     - **Not done**: the pet is named as its creature is (Thistle Tea's), where mangos, from memory, names it
+       for its family ("Boar") until it is renamed; a hunter with a pet put away is refused another with "too
+       many pets", as before.
+
+127. **A charm abandoned is let go, not taken out of the world** (2026-12-10; `fix/tame-beast`, the same
+     drill: a taming rod's beast let go with `CMSG_PET_ABANDON`, as the bots and the route walks do it, was
+     gone until a restart).
+     - **The cause**: `control::abandon` took whatever the player controlled out of the map
+       (`summon::remove`). A hunter's pet is a creature of its own, and that is its end; a rod's beast is the
+       world's spawn under a charm, and its spawn went with it.
+     - **Now**: a charmed or possessed creature is uncharmed where it stands (`uncharmed`: its charm's aura
+       off, its faction and what it is to players back, and it turns on the one who held it), as a charm
+       ended any other way (mangos's `HandlePetAbandon`: `Uncharm` for a charm, `Unsummon` for a pet; from
+       memory). It is its spawn again: at its level, and killed, it comes back on its spawn's time. A
+       hunter's own pet and a warlock's demon are gone for good, as before.
+     - Tests: `tests_tame_beast::a_rods_charm_let_go_is_its_spawn_again` (before: no such creature in the
+       map), `a_hunters_pet_abandoned_is_gone_for_good` (out of the world and their keeping, none to call,
+       another tamed); the routes' `taming_the_beast_*` walks and `tests_taming` pass as they did.
+
+128. **A pet's blows follow the mood its food leaves it in** (2026-12-10; `fix/tame-beast`, found walking a
+     hunter's pet's life on the real data).
+     - **The cause**: a hunter's pet strikes at three quarters of its damage unhappy, all of it content, and
+       five quarters happy, worked into its fields when its happiness crosses a level
+       (`hunter::change_happiness`). Feed Pet's food comes in as a periodic energize (Feed Pet Effect, 1539),
+       which wrote the happiness itself: a pet fed out of its unhappiness kept an unhappy pet's blows until it
+       was next called or gained a level.
+     - **Now**: the energize's tick tells the pet its mood changed (`hunter::mood_changed`, which
+       `change_happiness` goes through too).
+     - **Walked, and found to hold as it was**: Dismiss Pet puts the pet away, kept, the poorer by the 50,000
+       of happiness the spell drains, and no other is tamed meanwhile; Call Pet brings the one pet to their
+       side at its level and in its mood, and is refused with the pet out; a pet killed lies dead a happiness
+       level the poorer, Revive Pet brings it up at their side at 15% of its health, with its corpse there
+       and with it gone, a dead pet isn't called and a living one isn't revived; Feed Pet refuses food the
+       pet's family doesn't eat and keeps it, and of food it eats takes one and gives 35,000 of happiness
+       every two seconds for twenty; Beast Training comes with Growl's first two ranks to teach, a rank
+       taught is on the pet's bar, the second in the first's place, and a rank it has or has better isn't
+       taught again.
+     - Tests: `tests_tame_beast`, extended, each from a real Tame Beast: `a_pet_fed_is_the_happier` (before:
+       its least damage the same after the meal as before), `a_pet_dismissed_waits_to_be_called_back`,
+       `a_dead_pet_is_revived`, `beast_training_teaches_a_pet_growl`.
+     - **Not done**: a tamed pet comes knowing Growl at its level's rank (Thistle Tea's `pet_spellbook`, and
+       `tests_p9_world_misc` holds wvs to it), so Beast Training's Growl has nothing to teach it until a pet
+       trainer has made it forget; in mangos, from memory, a tamed beast knows only its creature's spells and
+       Growl is taught. Left as it is: a standing choice, and not what the drill found.
+
 ## Left for later, and why

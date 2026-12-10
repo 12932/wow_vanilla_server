@@ -19,7 +19,7 @@ use crate::game::map::creature::Life;
 use crate::game::map::pets::{self, Kind};
 use crate::game::map::{Map, MapHandle};
 use crate::game::tests_events::{done, finish_cast, go, take, until, use_on, visit};
-use crate::game::tests_pets::cast;
+use crate::game::tests_pets::{cast, pet_bar};
 
 static DB: std::sync::LazyLock<std::path::PathBuf> =
     std::sync::LazyLock::new(|| crate::game::harness::real_data("db"));
@@ -44,8 +44,14 @@ const SAVANNAH_HUNTRESS: u32 = 3415;
 
 /// The real world, its players plain ones (a GM is no one's enemy).
 fn realm() -> Arc<Realm> {
+    realm_with(|_| {})
+}
+
+/// [`realm`], its settings as `tune` leaves them.
+fn realm_with(tune: impl FnOnce(&mut crate::game::RealmConfig)) -> Arc<Realm> {
     let mut cfg = harness::test_config();
     cfg.everyone_gm = false;
+    tune(&mut cfg);
     let (store, startup) = crate::game::store::Store::open(":memory:").expect("a store");
     Realm::new(cfg, store, startup, harness::load_real(DB.as_path()), None)
 }
@@ -426,6 +432,70 @@ async fn a_stun_breaks_the_taming() {
     no_pet_came(&map, g, beast, began).await;
 }
 
+/// Two hunters tame the one beast: the first to end their channel has it,
+/// and the other's channel ends there, their client told, with no pet. The
+/// world goes at four times its speed, the second ten of its seconds
+/// behind the first.
+#[tokio::test]
+#[ignore = "extended"]
+async fn the_first_of_two_tamers_has_the_beast() {
+    if !have_data() {
+        return;
+    }
+    assert!(
+        crate::clock::start_at(4.0),
+        "the clock was looked at before the test set its speed"
+    );
+    let realm = realm();
+    let (mut a, ga, _) = hunter(&realm, "FIRST", Race::Orc, 10).await;
+    let (mut b, gb, _) = hunter(&realm, "SECOND", Race::Troll, 10).await;
+    let (map, beast, at) = visit(&realm, &mut a, BOAR).await;
+    go(&realm, &mut b, 1, at).await;
+    b.sees(beast).await;
+    let began = begin_taming(&a, &map, beast).await;
+    tokio::time::sleep(crate::clock::real(Duration::from_secs(10))).await;
+    begin_taming(&b, &map, beast).await;
+    let its_end = map
+        .query(move |m| {
+            let casting = m.players[&gb].caster.casting.as_ref();
+            casting.and_then(|c| c.channel_until)
+        })
+        .await
+        .flatten()
+        .expect("the second's channel");
+    b.clear();
+    assert!(
+        waited_out(&map, ga, began).await.is_some(),
+        "the first has their pet"
+    );
+    let ended = seen(&map, move |m| {
+        (!channelling(m, gb, TAME_BEAST)).then_some(m.now)
+    })
+    .await
+    .expect("the second's channel ends");
+    assert!(
+        ended + Duration::from_secs(3) < its_end,
+        "as the beast goes, not at its own end: {:?} short of it",
+        its_end.saturating_duration_since(ended)
+    );
+    b.wait_for("MSG_CHANNEL_UPDATE of no time left", |m| match m {
+        ServerOpcodeMessage::MSG_CHANNEL_UPDATE(u) if u.time == 0 => Some(()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(
+        map.query(move |m| (
+            channelling(m, gb, TAME_BEAST),
+            pet_of(m, gb),
+            m.players[&gb].row.state.pets.current.is_some()
+        ))
+        .await
+        .unwrap(),
+        (false, None, false),
+        "and they have no pet"
+    );
+}
+
 /// `c` casts Tame Beast at `target` and is refused: the pet tame failure
 /// they are told, the cast's failure code, and whether a channel began.
 async fn refused(
@@ -533,10 +603,11 @@ async fn with_the_rod(realm: &Arc<Realm>, account: &str) -> (Client, Guid, MapHa
 }
 
 /// A taming rod's twenty seconds waited out charm its beast and do the
-/// quest, and the charm holds for its ten minutes: at nine and a half the
-/// boar is still theirs, and by ten and a half it has gone (Despawn
+/// quest, and the charm holds for its ten minutes: half a minute short of
+/// them the boar is still theirs, and as they end it goes (Despawn
 /// Caster), quietly, to come back on its spawn's time. The world goes at
-/// fifty times its speed: eleven minutes in thirteen seconds.
+/// thirty times its speed, eleven minutes in twenty-two seconds, and the
+/// test by the map's own clock, so a look that comes late knows it is.
 #[tokio::test]
 #[ignore = "extended"]
 async fn a_rods_tame_charms_for_ten_minutes_and_does_the_quest() {
@@ -544,80 +615,88 @@ async fn a_rods_tame_charms_for_ten_minutes_and_does_the_quest() {
         return;
     }
     assert!(
-        crate::clock::start_at(50.0),
+        crate::clock::start_at(30.0),
         "the clock was looked at before the test set its speed"
     );
     let realm = realm();
     let (mut c, g, map, beast) = with_the_rod(&realm, "RODTIME").await;
-    use_on(&mut c, &map, ROD, beast).await;
-    assert!(
-        until(&map, move |m| channelling(m, g, ROD_CHANNEL)).await,
-        "the rod's channel"
-    );
-    let began = crate::clock::now();
-    assert!(
-        until(&map, move |m| m.players[&g].owned.charm == Some(beast)).await,
-        "the boar charmed"
-    );
-    let channel = crate::clock::since(began);
-    let charmed = crate::clock::now();
-    // Seen under way a look or two late, at a second of the world's a look.
-    assert!(
-        (Duration::from_secs(15)..Duration::from_secs(40)).contains(&channel),
-        "after the channel's twenty seconds: {channel:?}"
-    );
-    let (credit, lasts) = map
+    let began = map
         .query(move |m| {
-            // Nothing that wanders by is to end it early.
+            // Nothing that wanders by is to end the charm early.
             let c = m.creature_mut(beast).unwrap();
             c.fields.set_u32(UNIT_FIELD_MAXHEALTH, 1_000_000);
             c.fields.set_u32(UNIT_FIELD_HEALTH, 1_000_000);
-            let tick = crate::game::map::auras::auras(m, beast).and_then(|a| {
-                a.effects()
-                    .find(|(h, x)| h.spell == ROD_TAME && x.period.is_some())
-                    .and_then(|(_, x)| x.period)
-            });
-            (done(m, g, ROD_QUEST), tick)
+            m.now
         })
         .await
         .unwrap();
-    assert!(credit, "the quest done");
-    assert_eq!(lasts, Some(Duration::from_secs(600)), "ten minutes");
-    let wait = |until: u64| {
-        let left = Duration::from_secs(until).saturating_sub(crate::clock::since(charmed));
-        tokio::time::sleep(crate::clock::real(left))
-    };
-    wait(570).await;
-    assert_eq!(
-        map.query(move |m| (m.players[&g].owned.charm, wild(m, beast).is_some()))
-            .await
-            .unwrap(),
-        (Some(beast), false),
-        "still theirs {:?} on",
-        crate::clock::since(charmed)
+    use_on(&mut c, &map, ROD, beast).await;
+    // The charm on: when, the quest, and its Despawn Caster's time and
+    // period.
+    let (charmed, credit, ends, period) = seen(&map, move |m| {
+        if m.players[&g].owned.charm != Some(beast) {
+            return None;
+        }
+        let (ends, period) = crate::game::map::auras::auras(m, beast)?
+            .effects()
+            .find(|(h, x)| h.spell == ROD_TAME && x.period.is_some())
+            .map(|(_, x)| (x.next_tick, x.period))?;
+        Some((m.now, done(m, g, ROD_QUEST), ends?, period))
+    })
+    .await
+    .expect("the boar charmed");
+    let channel = charmed.saturating_duration_since(began);
+    assert!(
+        channel >= Duration::from_secs(20),
+        "after the channel's twenty seconds: {channel:?}"
     );
-    wait(630).await;
-    let (charm, alive, back_in, times) = map
-        .query(move |m| {
+    assert!(credit, "the quest done");
+    assert_eq!(period, Some(Duration::from_secs(600)), "ten minutes");
+    assert!(
+        ends <= charmed + Duration::from_secs(600),
+        "from the charm: {:?} left",
+        ends.saturating_duration_since(charmed)
+    );
+    // Half a minute short of them it is still theirs.
+    let short = ends - Duration::from_secs(30);
+    tokio::time::sleep(crate::clock::real(short.saturating_duration_since(charmed))).await;
+    let (at, charm, is_wild) = seen(&map, move |m| {
+        (m.now >= short).then(|| (m.now, m.players[&g].owned.charm, wild(m, beast).is_some()))
+    })
+    .await
+    .expect("the map's clock comes to it");
+    if at < ends {
+        assert_eq!(
+            (charm, is_wild),
+            (Some(beast), false),
+            "still theirs {:?} short of the ten minutes",
+            ends.saturating_duration_since(at)
+        );
+    }
+    // And as they end it goes, not before.
+    let (gone, alive, back_in, times) = seen(&map, move |m| {
+        m.players[&g].owned.charm.is_none().then(|| {
             (
-                m.players[&g].owned.charm,
+                m.now,
                 m.creature(beast).map(|c| c.alive()),
                 respawns_in(m, beast),
                 spawn_times(m, beast),
             )
         })
-        .await
-        .unwrap();
-    assert_eq!(
-        (charm, alive),
-        (None, Some(false)),
-        "gone {:?} on",
-        crate::clock::since(charmed)
-    );
-    let (least, most) = times.expect("its spawn's times");
-    let back_in = back_in.expect("it comes back");
+    })
+    .await
+    .expect("the charm ends");
     assert!(
-        (least.saturating_sub(60)..=most).contains(&back_in),
+        gone >= ends,
+        "not before its ten minutes: {:?} short",
+        ends.saturating_duration_since(gone)
+    );
+    assert_eq!(alive, Some(false), "the boar is gone");
+    let (least, most) = times.expect("its spawn's times");
+    // From when it went, whenever the look came.
+    let back_in = back_in.expect("it comes back") + gone.saturating_duration_since(ends).as_secs();
+    assert!(
+        (least.saturating_sub(2)..=most + 2).contains(&back_in),
         "back in {back_in} s, its spawn's {least} to {most}"
     );
 }
@@ -684,5 +763,576 @@ async fn a_rods_charm_let_go_is_its_spawn_again() {
     assert!(
         (least.saturating_sub(30)..=most + 600).contains(&back_in),
         "back in {back_in} s, its spawn's {least} to {most}"
+    );
+}
+
+const CALL_PET: u32 = 883;
+const DISMISS_PET: u32 = 2641;
+const REVIVE_PET: u32 = 982;
+const FEED_PET: u32 = 6991;
+const FEED_PET_EFFECT: u32 = 1539;
+const BEAST_TRAINING: u32 = 5149;
+/// A Nightsaber Stalker of Teldrassil: a cat of level 7 to 8.
+const NIGHTSABER: u32 = 2043;
+
+/// A hunter of `race` at `level` who has tamed a beast of `entry` where it
+/// lives, Tame Beast's channel waited out: their client, the hunter, the
+/// map, the pet, and where the hunter began (a quiet place in Kalimdor).
+/// The world is sped up first ([`sped_up`]).
+async fn with_a_pet(
+    realm: &Arc<Realm>,
+    account: &str,
+    race: Race,
+    level: u8,
+    entry: u32,
+) -> (Client, Guid, MapHandle, Guid, Vector3d) {
+    let (mut c, g, start) = hunter(realm, account, race, level).await;
+    let home = start
+        .query(move |m| m.players[&g].position())
+        .await
+        .unwrap();
+    let (map, beast, _) = visit(realm, &mut c, entry).await;
+    let began = begin_taming(&c, &map, beast).await;
+    let pet = waited_out(&map, g, began).await.expect("a pet");
+    (c, g, map, pet, home)
+}
+
+/// `c` goes back to where they began, away from what hunts them where
+/// their pet lived; the pet comes to their side there, and the fight they
+/// left is over: the map, and the pet as it now is.
+async fn gone_home(realm: &Arc<Realm>, c: &mut Client, home: Vector3d) -> (MapHandle, Guid) {
+    use crate::game::map::player::UNIT_FLAG_IN_COMBAT;
+    let g = c.guid;
+    let map = go(realm, c, 1, home).await;
+    assert!(
+        until(&map, move |m| pet_of(m, g).is_some_and(|pet| {
+            [g, pet].iter().all(|u| {
+                m.unit_fields(*u)
+                    .is_some_and(|f| !f.has_flag(UNIT_FIELD_FLAGS, UNIT_FLAG_IN_COMBAT))
+            })
+        }))
+        .await,
+        "the pet comes along, and they are left alone"
+    );
+    let pet = map.query(move |m| pet_of(m, g)).await.flatten().unwrap();
+    (map, pet)
+}
+
+/// What `look` sees, once it sees something: looked for ten seconds.
+async fn seen<T: Send + 'static>(
+    map: &MapHandle,
+    look: impl Fn(&Map) -> Option<T> + Send + Clone + 'static,
+) -> Option<T> {
+    for _ in 0..500 {
+        let l = look.clone();
+        if let Some(t) = map.query(move |m| l(m)).await.flatten() {
+            return Some(t);
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    None
+}
+
+/// How `spell`'s cast is answered: `None` if it went, its failure's code
+/// if it didn't.
+async fn answered(c: &mut Client, spell: u32) -> Option<u8> {
+    let b = c
+        .wait_frame("the cast's result", SMSG_CAST_RESULT, |b| {
+            b.len() >= 5 && b[..4] == spell.to_le_bytes()
+        })
+        .await;
+    (b[4] != 0).then(|| b.get(5).copied().unwrap_or(0))
+}
+
+/// `c`, rested, casts `spell` (a pet's spells aim themselves): how the
+/// cast is answered.
+async fn casts(c: &mut Client, map: &MapHandle, spell: u32) -> Option<u8> {
+    let g = c.guid;
+    map.query(move |m| rested(m, g)).await;
+    c.clear();
+    cast(c, spell, None).await;
+    answered(c, spell).await
+}
+
+/// A pet as it is: its number, entry, level and happiness.
+fn its(m: &Map, pet: Guid) -> Option<(u32, u32, u32, u32)> {
+    let c = m.creature(pet)?;
+    Some((
+        c.pet.as_deref()?.number,
+        c.entry,
+        c.fields.get_u32(UNIT_FIELD_LEVEL),
+        c.fields.get_u32(UNIT_FIELD_POWER1 + pets::POWER_HAPPINESS),
+    ))
+}
+
+/// The pet a hunter keeps, out or away: its number, entry, level and
+/// happiness, whether it is dead, and whether it is out (or comes by
+/// itself).
+fn kept(m: &Map, g: Guid) -> Option<(u32, u32, u32, u32, bool, bool)> {
+    let pets = &m.players[&g].row.state.pets;
+    let r = pets.current.as_ref()?;
+    Some((
+        r.number,
+        r.entry,
+        u32::from(r.level),
+        r.happiness,
+        r.dead,
+        pets.active,
+    ))
+}
+
+/// How far `g`'s pet is from them, in yards.
+fn apart(m: &Map, g: Guid) -> Option<f32> {
+    Some(crate::game::map::combat::dist(
+        m.position_of(g)?,
+        m.position_of(pet_of(m, g)?)?,
+    ))
+}
+
+/// A hunter's own pet abandoned (`CMSG_PET_ABANDON`) is gone for good: out
+/// of the world and out of their keeping, its bar taken down; there is
+/// none to call, and another may be tamed.
+#[tokio::test]
+#[ignore = "extended"]
+async fn a_hunters_pet_abandoned_is_gone_for_good() {
+    if !have_data() {
+        return;
+    }
+    sped_up();
+    let realm = realm();
+    let (mut c, g, map, pet, _) = with_a_pet(&realm, "ABANDONER", Race::Orc, 10, BOAR).await;
+    c.clear();
+    c.send(CMSG_PET_ABANDON { pet }).await;
+    assert_eq!(pet_bar(&mut c).await, Guid::zero(), "its bar goes");
+    assert_eq!(
+        map.query(move |m| (m.creature(pet).is_some(), pet_of(m, g), kept(m, g)))
+            .await
+            .unwrap(),
+        (false, None, None),
+        "out of the world, and not kept"
+    );
+    assert_eq!(
+        casts(&mut c, &map, CALL_PET).await,
+        Some(SpellCastResult::NoPet.as_int()),
+        "none to call"
+    );
+    let (map, beast, _) = visit(&realm, &mut c, BOAR).await;
+    let began = begin_taming(&c, &map, beast).await;
+    assert!(
+        waited_out(&map, g, began).await.is_some(),
+        "and another is tamed"
+    );
+}
+
+/// Dismiss Pet puts the pet away, the poorer by the 50,000 of happiness the
+/// spell takes of it, and Call Pet brings it to their side as it went: the
+/// one pet, at its level, in its mood. Out, it isn't called again; away, it
+/// is still their one pet (no other is tamed) and there is none to dismiss.
+#[tokio::test]
+#[ignore = "extended"]
+async fn a_pet_dismissed_waits_to_be_called_back() {
+    if !have_data() {
+        return;
+    }
+    sped_up();
+    let realm = realm();
+    let (mut c, g, map, pet, _) = with_a_pet(&realm, "DISMISSER", Race::Orc, 10, BOAR).await;
+    assert_eq!(
+        casts(&mut c, &map, CALL_PET).await,
+        Some(SpellCastResult::AlreadyHaveSummon.as_int()),
+        "out, it isn't called"
+    );
+    let was = map
+        .query(move |m| its(m, pet))
+        .await
+        .flatten()
+        .expect("the pet");
+    assert_eq!(casts(&mut c, &map, DISMISS_PET).await, None, "Dismiss Pet");
+    assert!(
+        until(&map, move |m| pet_of(m, g).is_none()).await,
+        "the pet goes"
+    );
+    let (there, away) = map
+        .query(move |m| (m.creature(pet).is_some(), kept(m, g)))
+        .await
+        .unwrap();
+    assert!(!there, "out of the world");
+    let away = away.expect("kept");
+    assert_eq!(
+        (away.0, away.1, away.2, away.4, away.5),
+        (was.0, was.1, was.2, false, false),
+        "the one pet, alive, put away"
+    );
+    // The spell's 50,000, and what its hunger took over the cast's five
+    // seconds.
+    let lost = i64::from(was.3) - i64::from(away.3);
+    assert!(
+        (50_000..=80_000).contains(&lost),
+        "the poorer by {lost}: {} to {}",
+        was.3,
+        away.3
+    );
+    let (map, beast, _) = visit(&realm, &mut c, BOAR).await;
+    assert_eq!(
+        refused(&mut c, &map, beast).await,
+        (
+            PetTameFailureReason::TooMany,
+            SpellCastResult::DontReport.as_int(),
+            false
+        ),
+        "no other is tamed while it waits"
+    );
+    assert_eq!(
+        casts(&mut c, &map, DISMISS_PET).await,
+        Some(SpellCastResult::NoPet.as_int()),
+        "none out to dismiss"
+    );
+    assert_eq!(casts(&mut c, &map, CALL_PET).await, None, "Call Pet");
+    let (back, yards, out) = seen(&map, move |m| {
+        Some((its(m, pet_of(m, g)?)?, apart(m, g)?, kept(m, g)?.5))
+    })
+    .await
+    .expect("the pet comes");
+    assert_eq!(
+        (back.0, back.1, back.2),
+        (was.0, was.1, was.2),
+        "the one pet"
+    );
+    assert!(
+        (away.3.saturating_sub(30_000)..=away.3).contains(&back.3),
+        "in the mood it went in: {} then, {} now",
+        away.3,
+        back.3
+    );
+    assert!(yards < 8.0, "at their side: {yards} yards off");
+    assert!(out, "and kept as out");
+}
+
+/// The health a client is told `unit` has, in its create or an update of
+/// its values: none if the message says nothing of it, or that it has none.
+fn health_told(m: &ServerOpcodeMessage, unit: Guid) -> Option<u32> {
+    let objects = match m {
+        ServerOpcodeMessage::SMSG_UPDATE_OBJECT(u) => &u.objects,
+        ServerOpcodeMessage::SMSG_COMPRESSED_UPDATE_OBJECT(u) => &u.objects,
+        _ => return None,
+    };
+    objects.iter().find_map(|o| {
+        let (of, mask) = match &o.update_type {
+            Object_UpdateType::Values { guid1, mask1 } => (guid1, mask1),
+            Object_UpdateType::CreateObject { guid3, mask2, .. }
+            | Object_UpdateType::CreateObject2 { guid3, mask2, .. } => (guid3, mask2),
+            _ => return None,
+        };
+        match mask {
+            UpdateMask::Unit(u) if *of == unit => u.unit_health().filter(|h| *h > 0),
+            _ => None,
+        }
+        .and_then(|h| u32::try_from(h).ok())
+    })
+}
+
+/// `c`'s Revive Pet has gone: their pet is up at their side, and the first
+/// health their client is told it has is 15% of its most. (What the map
+/// holds a look later has its mending in it.)
+async fn revived(c: &mut Client, map: &MapHandle) {
+    let g = c.guid;
+    let (pet, max, yards) = seen(map, move |m| {
+        let pet = pet_of(m, g)?;
+        let c = m.creature(pet).filter(|c| c.alive())?;
+        Some((pet, c.fields.get_u32(UNIT_FIELD_MAXHEALTH), apart(m, g)?))
+    })
+    .await
+    .expect("the pet is up");
+    let health = c
+        .wait_for("the pet's health as it rose", move |m| health_told(m, pet))
+        .await;
+    let part = max * 15 / 100;
+    assert!(
+        (part.saturating_sub(1)..=part + 1).contains(&health),
+        "15% of its health: {health} of {max}"
+    );
+    assert!(yards < 8.0, "at their side: {yards} yards off");
+}
+
+/// A pet killed lies dead, a happiness level the poorer, and Revive Pet
+/// brings it up where its master stands at 15% of its health; its corpse
+/// gone, it is not to be called, and Revive Pet brings it back the same.
+/// Alive, it isn't revived.
+#[tokio::test]
+#[ignore = "extended"]
+async fn a_dead_pet_is_revived() {
+    if !have_data() {
+        return;
+    }
+    sped_up();
+    // Its corpse lies a minute here, not five: it is waited out.
+    let realm = realm_with(|cfg| cfg.creatures.corpse_decay_normal = 60);
+    let (mut c, g, map, pet, _) = with_a_pet(&realm, "REVIVER", Race::Orc, 10, BOAR).await;
+    assert_eq!(
+        casts(&mut c, &map, REVIVE_PET).await,
+        Some(SpellCastResult::TargetNotDead.as_int()),
+        "alive, it isn't revived"
+    );
+    // A wild boar kills the hunter's pet.
+    let killed = move |m: &mut Map| {
+        let pet = pet_of(m, g).expect("a pet out");
+        let boar = m
+            .creatures
+            .iter()
+            .map(|(_, c)| c)
+            .find(|c| c.entry == BOAR && c.alive() && c.pet.is_none() && c.owner.is_none())
+            .map(|c| c.guid)
+            .expect("a wild boar");
+        crate::game::map::combat::kill(m, boar, pet);
+    };
+    let was = map.query(move |m| its(m, pet)).await.flatten().unwrap();
+    let (alive, lies) = map
+        .query(move |m| {
+            killed(m);
+            (m.creature(pet).map(|c| c.alive()), kept(m, g))
+        })
+        .await
+        .unwrap();
+    assert_eq!(alive, Some(false), "it lies dead");
+    let lies = lies.expect("kept");
+    assert!(lies.4, "and is kept as dead");
+    assert_eq!(
+        lies.3,
+        was.3.saturating_sub(pets::HAPPINESS_LEVEL),
+        "a happiness level the poorer"
+    );
+    assert_eq!(casts(&mut c, &map, REVIVE_PET).await, None, "Revive Pet");
+    revived(&mut c, &map).await;
+    assert_eq!(
+        map.query(move |m| kept(m, g).map(|k| k.4)).await.unwrap(),
+        Some(false),
+        "and is kept as alive"
+    );
+    // Killed again, its corpse goes in its time: the pet waits, dead.
+    map.query(killed).await;
+    assert!(
+        until(&map, move |m| pet_of(m, g).is_none()).await,
+        "the corpse goes"
+    );
+    assert_eq!(
+        map.query(move |m| kept(m, g).map(|k| k.4)).await.unwrap(),
+        Some(true),
+        "kept, dead"
+    );
+    assert_eq!(
+        casts(&mut c, &map, CALL_PET).await,
+        Some(SpellCastResult::TargetsDead.as_int()),
+        "dead, it isn't called"
+    );
+    assert_eq!(casts(&mut c, &map, REVIVE_PET).await, None, "Revive Pet");
+    revived(&mut c, &map).await;
+}
+
+/// `c`, rested, casts Feed Pet on the `food` they carry: how the cast is
+/// answered.
+async fn feeds(c: &mut Client, map: &MapHandle, food: u32) -> Option<u8> {
+    let g = c.guid;
+    let item = map
+        .query(move |m| {
+            rested(m, g);
+            m.players[&g]
+                .items
+                .iter()
+                .find(|i| i.entry == food)
+                .map(|i| i.guid)
+        })
+        .await
+        .flatten()
+        .expect("the food");
+    c.clear();
+    c.send(CMSG_CAST_SPELL {
+        spell: FEED_PET,
+        targets: SpellCastTargets {
+            target_flags: SpellCastTargets_SpellCastTargetFlags::empty()
+                .set_item(SpellCastTargets_SpellCastTargetFlags_Item::Item { item }),
+        },
+    })
+    .await;
+    answered(c, FEED_PET).await
+}
+
+/// Feed Pet: food its kind doesn't eat is refused and kept (a cat, bread),
+/// and food it does is eaten: one of the stack gone, 35,000 of happiness
+/// every two seconds for twenty, and its blows the harder for its better
+/// mood (three quarters of them while unhappy, all of them once content).
+#[tokio::test]
+#[ignore = "extended"]
+async fn a_pet_fed_is_the_happier() {
+    if !have_data() {
+        return;
+    }
+    /// Tough Hunk of Bread, and the Tough Jerky a new hunter has: bread and
+    /// meat, of item level 5.
+    const BREAD: u32 = 4540;
+    const JERKY: u32 = 117;
+    sped_up();
+    let realm = realm();
+    let (mut c, g, _, _, home) = with_a_pet(&realm, "FEEDER", Race::NightElf, 10, NIGHTSABER).await;
+    let (map, pet) = gone_home(&realm, &mut c, home).await;
+    let jerky = map
+        .query(move |m| {
+            assert!(crate::game::map::inventory::add_item(m, g, BREAD, 1, false).is_ok());
+            m.players[&g].count_of(JERKY)
+        })
+        .await
+        .unwrap();
+    assert!(jerky > 1, "a new hunter's jerky");
+    // Its happiness, its least damage, and what its mood makes of its
+    // damage.
+    let mood = move |m: &Map| {
+        let c = m.creature(pet)?;
+        Some((
+            c.fields.get_u32(UNIT_FIELD_POWER1 + pets::POWER_HAPPINESS),
+            c.fields.get_f32(UNIT_FIELD_MINDAMAGE),
+            pets::happiness_damage(m, pet),
+        ))
+    };
+    assert_eq!(
+        feeds(&mut c, &map, BREAD).await,
+        Some(SpellCastResult::WrongPetFood.as_int()),
+        "a cat eats no bread"
+    );
+    let (before, bread) = map
+        .query(move |m| (mood(m), m.players[&g].count_of(BREAD)))
+        .await
+        .unwrap();
+    let before = before.expect("the pet");
+    assert_eq!(bread, 1, "the bread is kept");
+    assert_eq!(before.2, 0.75, "unhappy as it came: {}", before.0);
+    let fed = move |m: &Map| {
+        crate::game::map::auras::auras(m, pet)?
+            .effects()
+            .find(|(h, _)| h.spell == FEED_PET_EFFECT)
+            .map(|(h, x)| (x.amount, x.period, h.duration))
+    };
+    // Fed until it is content: one meal where the map keeps its time (ten
+    // ticks of 35,000 are more than a level of happiness); a map behind
+    // its sped-up clock gives fewer of a meal's ticks.
+    let mut meals = 0;
+    let after = loop {
+        assert_eq!(feeds(&mut c, &map, JERKY).await, None, "jerky it eats");
+        meals += 1;
+        let (meal, left) = seen(&map, move |m| {
+            Some((fed(m)?, m.players[&g].count_of(JERKY)))
+        })
+        .await
+        .expect("Feed Pet Effect on the pet");
+        assert_eq!(
+            meal,
+            (35_000, Some(Duration::from_secs(2)), Some(20_000)),
+            "food of its level: 35,000 every two seconds for twenty"
+        );
+        assert_eq!(left, jerky - meals, "one eaten");
+        assert!(
+            until(&map, move |m| fed(m).is_none()).await,
+            "the meal ends"
+        );
+        let now = map
+            .query(move |m| mood(m))
+            .await
+            .flatten()
+            .expect("the pet");
+        if now.2 > before.2 || meals == jerky {
+            break now;
+        }
+    };
+    assert!(
+        after.0 >= pets::HAPPINESS_LEVEL && after.0 > before.0,
+        "content after {meals} of its meals: {} to {}",
+        before.0,
+        after.0
+    );
+    // Its blows are what its mood now makes them: a third harder, content.
+    let (harder, due) = (after.1 / before.1, after.2 / before.2);
+    assert!(
+        due > 1.0 && (harder / due - 1.0).abs() < 0.02,
+        "its blows {harder} times as hard, its mood's due {due}: {} to {}",
+        before.1,
+        after.1
+    );
+}
+
+/// Beast Training comes with Growl's first two ranks to teach, and teaching
+/// one gives it to the pet: on its bar, and the second rank in the first's
+/// place. A rank it has, or has better, isn't taught again. As wvs has it
+/// a pet comes knowing Growl at its level's rank, so the walk has it forget
+/// what it knows first, as a pet trainer does for ten silver.
+#[tokio::test]
+#[ignore = "extended"]
+async fn beast_training_teaches_a_pet_growl() {
+    if !have_data() {
+        return;
+    }
+    const TEACH_GROWL: [u32; 2] = [1853, 14922];
+    const GROWL: [u32; 2] = [2649, 14916];
+    sped_up();
+    let realm = realm();
+    let (mut c, g, _, _, home) =
+        with_a_pet(&realm, "TRAINER", Race::Orc, 12, SAVANNAH_HUNTRESS).await;
+    let (map, pet) = gone_home(&realm, &mut c, home).await;
+    let taught = map
+        .query(move |m| {
+            crate::game::map::spells::learn(m, g, BEAST_TRAINING);
+            let p = m.players.get_mut(&g).unwrap();
+            p.set_money(1_000);
+            TEACH_GROWL.map(|s| p.spells.contains(&s))
+        })
+        .await
+        .unwrap();
+    assert_eq!(taught, [true; 2], "Growl's two ranks to teach come with it");
+    // The Growl it knows, and the Growl on its bar.
+    let growls = move |m: &Map| {
+        let s = pets::state(m, pet)?;
+        let known: Vec<u32> = s
+            .spells
+            .iter()
+            .copied()
+            .filter(|s| GROWL.contains(s))
+            .collect();
+        let on_bar: Vec<u32> = s
+            .bar
+            .iter()
+            .map(|b| pets::unpack(*b).0)
+            .filter(|s| GROWL.contains(s))
+            .collect();
+        Some((known, on_bar))
+    };
+    let learned = SpellCastResult::SpellLearned.as_int();
+    assert_eq!(
+        map.query(move |m| growls(m)).await.flatten(),
+        Some((vec![GROWL[1]], vec![GROWL[1]])),
+        "tamed at level 11 or 12, it came with the second rank"
+    );
+    assert_eq!(
+        casts(&mut c, &map, TEACH_GROWL[1]).await,
+        Some(learned),
+        "what it knows isn't taught again"
+    );
+    c.send(CMSG_PET_UNLEARN { pet }).await;
+    assert!(
+        until(&map, move |m| growls(m)
+            .is_some_and(|(known, _)| known.is_empty()))
+        .await,
+        "it forgets its Growl"
+    );
+    for (teach, growl) in TEACH_GROWL.into_iter().zip(GROWL) {
+        assert_eq!(casts(&mut c, &map, teach).await, None, "{teach} taught");
+        assert_eq!(
+            seen(&map, move |m| growls(m)
+                .filter(|(known, _)| known.contains(&growl)))
+            .await,
+            Some((vec![growl], vec![growl])),
+            "{growl} known in the other's place, and on its bar"
+        );
+    }
+    assert_eq!(
+        casts(&mut c, &map, TEACH_GROWL[0]).await,
+        Some(learned),
+        "a lower rank isn't taught over a higher"
     );
 }

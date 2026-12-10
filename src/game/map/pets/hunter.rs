@@ -461,13 +461,29 @@ pub fn tick(map: &mut Map, pet: Guid, now: Instant) {
 
 /// Happiness up or down; its damage follows its mood.
 pub fn change_happiness(map: &mut Map, pet: Guid, amount: i32) {
-    let data = map.realm.data.clone();
     let Some(c) = map.creature_mut(pet) else {
         return;
     };
     let before = c.fields.get_u32(UNIT_FIELD_POWER1 + POWER_HAPPINESS);
     let after = (before as i64 + i64::from(amount)).clamp(0, i64::from(HAPPINESS_MAX)) as u32;
     c.fields.set_u32(UNIT_FIELD_POWER1 + POWER_HAPPINESS, after);
+    mood_changed(map, pet, before);
+}
+
+/// A pet's happiness was `before` and is what its field now holds: its
+/// damage follows its mood, if that is another. For what sets the field
+/// itself too: Feed Pet's food comes in as a periodic energize, which left
+/// a pet fed out of its unhappiness with an unhappy pet's blows until it
+/// was next called.
+pub fn mood_changed(map: &mut Map, pet: Guid, before: u32) {
+    let data = map.realm.data.clone();
+    let Some(c) = map
+        .creature_mut(pet)
+        .filter(|c| c.pet.as_deref().is_some_and(|s| s.kind == Kind::Hunter))
+    else {
+        return;
+    };
+    let after = c.fields.get_u32(UNIT_FIELD_POWER1 + POWER_HAPPINESS);
     if damage_multiplier(before) != damage_multiplier(after) {
         let level = c.fields.get_u32(UNIT_FIELD_LEVEL) as u8;
         let health = c.fields.get_u32(UNIT_FIELD_HEALTH);
