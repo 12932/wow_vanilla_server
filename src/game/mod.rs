@@ -1394,6 +1394,8 @@ mod tests_taming;
 #[cfg(test)]
 mod tests_terrain;
 #[cfg(test)]
+mod tests_travel;
+#[cfg(test)]
 mod tests_update_looks;
 #[cfg(test)]
 mod tests_visibility;
@@ -2101,15 +2103,30 @@ async fn shutdown_signal() {
     }
 }
 
-static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+/// When the server started: by the machine's clock, and by the world's
+/// ([`crate::clock`]), taken at the one moment.
+static STARTED: std::sync::OnceLock<(std::time::Instant, std::time::Instant)> =
+    std::sync::OnceLock::new();
 
-/// Milliseconds since the server started: the clock transports keep time
-/// by.
+fn started() -> (std::time::Instant, std::time::Instant) {
+    *STARTED.get_or_init(|| (std::time::Instant::now(), crate::clock::now()))
+}
+
+/// Milliseconds of the machine's time since the server started: what
+/// `.server info` tells its uptime by.
 pub fn uptime_ms() -> u32 {
-    let ms = STARTED
-        .get_or_init(std::time::Instant::now)
-        .elapsed()
-        .as_millis() as u32;
+    started().0.elapsed().as_millis() as u32
+}
+
+/// Milliseconds of the world's time since the server started: the clock
+/// transports keep time by (a ship's place in its round, the path time in
+/// its create, an elevator's). At a speed of 1 it is the machine's, as it
+/// was. Sped up, a ship's round takes its share of the machine's time, as
+/// a flight's or a walk's does: before, ships kept the machine's time
+/// whatever the speed, and one sailing cost a bot at 25 times real time up
+/// to 163 minutes of the world's.
+pub fn world_ms() -> u32 {
+    let ms = crate::clock::since(started().1).as_millis() as u32;
     #[cfg(test)]
     let ms = ms.wrapping_add(SKIPPED_MS.load(std::sync::atomic::Ordering::Relaxed));
     ms
@@ -2121,6 +2138,6 @@ static SKIPPED_MS: AtomicU32 = AtomicU32::new(0);
 /// Move the transports' clock on `ms` (a test, waiting for a ship's
 /// crossing minutes off). Each test is its own process under nextest.
 #[cfg(test)]
-pub fn skip_uptime(ms: u32) {
+pub fn skip_world_ms(ms: u32) {
     SKIPPED_MS.fetch_add(ms, std::sync::atomic::Ordering::Relaxed);
 }

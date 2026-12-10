@@ -4556,8 +4556,8 @@ pub(crate) mod transports {
 
     /// Move the transports' clock on to `at` ms into `route`'s round.
     fn skip_to(route: &crate::game::transports::Route, at: u32) {
-        let now = crate::game::uptime_ms() % route.period;
-        crate::game::skip_uptime((at + route.period - now) % route.period);
+        let now = crate::game::world_ms() % route.period;
+        crate::game::skip_world_ms((at + route.period - now) % route.period);
     }
 
     /// The real Booty Bay boat, on the real data: one standing on its deck
@@ -4593,7 +4593,7 @@ pub(crate) mod transports {
             a.sees_within(boat, Duration::from_secs(20)).await,
             "the boat, on her map"
         );
-        let pose = route.pose_at(crate::game::uptime_ms());
+        let pose = route.pose_at(crate::game::world_ms());
         assert_eq!((pose.map, pose.moving), (0, false), "at Booty Bay");
         let deck = Vector3d {
             x: 2.0,
@@ -4680,7 +4680,7 @@ pub(crate) mod transports {
         let (t, offset) = aboard.expect("aboard");
         assert_eq!(t, boat);
         assert!((offset.x - deck.x).abs() < 0.01, "{offset:?}");
-        let pose = route.pose_at(crate::game::uptime_ms());
+        let pose = route.pose_at(crate::game::world_ms());
         assert_eq!(pose.map, 1);
         let d = ((at.x - pose.position.x).powi(2) + (at.y - pose.position.y).powi(2)).sqrt();
         assert!(d < 40.0, "on its deck: {at:?}, the boat at {pose:?}");
@@ -4729,7 +4729,7 @@ pub(crate) mod transports {
         let mut a = Client::connect(&realm, "A");
         let ga = a.enter("Alice", Race::Human, Class::Warrior).await;
         assert!(a.sees_within(boat, Duration::from_secs(20)).await);
-        let pose = route.pose_at(crate::game::uptime_ms());
+        let pose = route.pose_at(crate::game::world_ms());
         assert_eq!((pose.map, pose.moving), (0, false), "at Booty Bay");
         let deck = Vector3d {
             x: 2.0,
@@ -4769,7 +4769,7 @@ pub(crate) mod transports {
         .await;
         // Docked at Ratchet, on Kalimdor.
         skip_to(route, ratchet.arrive_ms + 1000);
-        let pose = route.pose_at(crate::game::uptime_ms());
+        let pose = route.pose_at(crate::game::world_ms());
         assert_eq!(pose.map, 1);
         a.clear();
         a.login(ga).await;

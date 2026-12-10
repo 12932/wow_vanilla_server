@@ -9,7 +9,7 @@ use crate::game::guid;
 use crate::game::map::creature::Creature;
 use crate::game::map::{Map, MapKey, chat};
 
-const HELP: &str = "Commands: .go [xyz] <x> <y> <z> [map], .tele <place>, .gps, .hyperspawn, .die, .revive, .levelup [n], .gm [on|off], .speed <multiplier>, \
+const HELP: &str = "Commands: .go [xyz] <x> <y> <z> [map], .tele <place>, .gps, .hyperspawn, .die, .revive, .graveyard, .levelup [n], .gm [on|off], .speed <multiplier>, \
 .online, .maps, .save, .announce <text>, .kick <name>, .rename [name], .spawn <entry>, .account create|password <name> <password>, \
 .account gm <name> <level>, .reload config, .ban <account> <minutes|perm> [reason], .unban <account>, .ticket list|<id>|respond <id> <answer>|close <id>, .honor [week|points <n>], .arena start|stop|status|history, .help";
 
@@ -249,6 +249,7 @@ pub fn command(map: &mut Map, guid: Guid, text: &str) {
             crate::game::map::death::resurrect(map, target, 1.0);
             None
         }
+        "graveyard" => graveyard(map, guid),
         "levelup" => {
             let n: i32 = args.first().and_then(|a| a.parse().ok()).unwrap_or(1);
             let data = map.realm.data.clone();
@@ -557,6 +558,49 @@ fn spawn(map: &mut Map, guid: Guid, args: &[&str]) -> Option<String> {
     c.fit_model(&data, Some(&template));
     let g = map.add_creature(c);
     Some(format!("Spawned {} ({g}).", template.name))
+}
+
+/// `.graveyard`: the living go to the graveyard a death where they stand
+/// would send their spirit to, as a release picks it
+/// ([`death::nearest_graveyard`](crate::game::map::death::nearest_graveyard)),
+/// unless in combat, in flight or in a battleground. It stands in for the
+/// guides' "logout skip" (decision 116): a bot says it where its guide has
+/// a player log out to come back at a graveyard, and waits a logout's
+/// twenty seconds itself. They are told where before they go: a graveyard
+/// on another map takes them from this one.
+fn graveyard(map: &mut Map, guid: Guid) -> Option<String> {
+    use crate::game::fields::UNIT_FIELD_FLAGS;
+    use crate::game::map::death::{self, Death};
+    use crate::game::map::player::UNIT_FLAG_IN_COMBAT;
+    let p = map.players.get(&guid)?;
+    if p.death != Death::Alive {
+        return Some("You are dead.".to_owned());
+    }
+    if p.fields.has_flag(UNIT_FIELD_FLAGS, UNIT_FLAG_IN_COMBAT) {
+        return Some("You are in combat.".to_owned());
+    }
+    if p.flight.is_some() {
+        return Some("You are in flight.".to_owned());
+    }
+    if map.battleground.is_some() {
+        return Some("Not in a battleground.".to_owned());
+    }
+    let (pos, zone, team) = (p.position(), p.zone, p.team);
+    let zone = crate::game::map::corpses::graveyard_zone(map, zone);
+    let (to, at, facing) = death::nearest_graveyard(map, zone, team, pos);
+    if to == map.key && at == pos {
+        return Some("There is no graveyard for you here.".to_owned());
+    }
+    let p = map.players.get(&guid)?;
+    chat::send_system(
+        &p.outbound,
+        &format!(
+            "Graveyard: map {} at {:.2} {:.2} {:.2}",
+            to.map, at.x, at.y, at.z
+        ),
+    );
+    map.teleport(guid, to, at, facing);
+    None
 }
 
 /// `.tele <place>`: a place from vmangos's `game_tele` or wvs's own

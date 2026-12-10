@@ -2376,5 +2376,166 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
      - Tests: `tests_mailbox::a_late_map_still_reads_its_mailbox` (every update two intervals long, the runtime's
        timers kept current: it timed out before), `map::corking_tests::an_update_due_goes_first_but_for_the_mailboxs_turn`,
        `conn::tests::a_parked_corks_time_is_the_worlds` (the world at ten times real time).
+114. **Boats and zeppelins keep the world's time** (2026-12-10; `feat/travel`, from the inventory for the bots' road
+     to level 23: at `--speed 25` one sailing cost a bot 40 to 163 minutes of played time). The transports' clock
+     was `game::uptime_ms`, the machine's milliseconds since the start, whatever `WVS_SPEED` was: a flight, a walk,
+     a cast and a cooldown went 25 times as fast, and a ship did not. It is now `game::world_ms`, the world's
+     milliseconds since the start (`crate::clock`).
+     - **Every caller of `uptime_ms`, and what became of it**:
+       - `transports.rs`, six: the clock that moves the ships (`start`, twice), a login aboard (`aboard_at_login`,
+         `place_aboard`), a map built again (`restore`), a passenger come across with their ship (`settle_aboard`).
+         All `world_ms` now.
+       - `map/gameobject.rs`, two: an elevator's `GAMEOBJECT_LEVEL` as it spawns and the path time in a create
+         (types 11 and 15). Both `world_ms` now: a ship's create must tell the time its pose is worked out by.
+       - `map/gm.rs`, one: `.server info`'s uptime. Left on the machine's clock: it says how long the process has
+         run. It is `uptime_ms`'s only caller now.
+       - The tests' five (`tests.rs`, the real Booty Bay boat) follow the transports' clock; `skip_uptime` is
+         `skip_world_ms`.
+     - **At a speed of 1 nothing changes**: `clock::now` is the machine's `Instant::now` then, and `world_ms` counts
+       what `uptime_ms` did. A real client is told the same path time and sees the same ship.
+     - **Sped up, a round takes its share of the machine's time**: the Menethil boat's 295.6 s round takes 11.8 s
+       at 25. What animates a ship from its create must run at the server's speed, as `clock.rs` says of everything
+       a client times; peon's clock does.
+     - **The count wraps sooner, and I left it**: a `u32` of milliseconds wraps every 49.7 days of the world's
+       (review 2's L3), which is every 47.7 hours of the machine's at 25 and 23.9 at 50. At the wrap each ship
+       jumps once to another moment of its round (2^32 is no multiple of a period), with those aboard. The
+       create's path time is a `u32` on the wire, so a client that adds its own elapsed milliseconds with a
+       wrapping add follows the server through the wrap. The alternative, a 64-bit count taken modulo each ship's
+       period, changes what a create tells; yours to ask for if a run of two days at 25 matters.
+     - Tests (`tests_travel`, the world at 25): `the_transports_clock_goes_at_the_worlds_speed` (25 ms for each
+       of the machine's, the uptime still the machine's), `a_ship_sails_and_tells_its_time_by_the_worlds_clock`
+       (the create's path time, and where one aboard is carried to, reckoned from the machine's clock alone) and
+       `a_ships_round_takes_its_share_of_the_machines_time` (a half-minute round comes round in 1.2 s). With the
+       callers put back on `uptime_ms` the last two fail (a path time of 446 where 10,299 to 11,221 was due; no
+       second create in 20 s). The transport tests there were pass as they did.
+
+115. **`.debug transport schedule`: a ship's round, as a bot at a dock asks for it** (2026-12-10; `feat/travel`). A
+     bot that reaches a dock must know where the ship is in its round and when it next docks here and on the far
+     side.
+     - **What a real client has is not enough at the dock**: a ship's create carries its path's time (the world's
+       milliseconds, decision 114) and `GAMEOBJECT_LEVEL` its round's length, and the stops follow from the path's
+       nodes and the template's speed and acceleration by vmangos's keyframes (`Route::build`). But a create
+       reaches only the players on the ship's own map: at Menethil, with the boat at Auberdine, there is none;
+       and peon has no port of `Route::build`. So the least was added: a command that answers from anywhere and
+       changes nothing.
+     - **The command**: `.debug transport schedule` answers for every ship whose route passes the map the asker
+       is on; `.debug transport schedule <entry>` for that ship, from any map (`No such transport.` otherwise). A
+       game master's, as every bot is. Each line is its own system message:
+
+           Transport <entry> period <ms> now <ms> map <id> docked|moving [offset <x> <y> <z>] name <to the line's end>
+           Stop <entry> map <id> at <x> <y> <z> facing <radians> arrive <ms> depart <ms> [deck <x> <y> <z>]
+
+     - **The contract**:
+       - Every time is in milliseconds of the world's clock (`game::world_ms`, the clock the ship keeps): the
+         machine's times `WVS_SPEED`. A wait of `w` of them is `w / WVS_SPEED` of the machine's; peon's own
+         clock, at the same speed, counts the same.
+       - `period`: the round's length. `now`: how far into the round the ship is as the server answers
+         (`world_ms % period`; a create's path time modulo the period is the same count).
+       - `map`: the map the ship is on now; `docked` or `moving`.
+       - A `Stop` line for each stop, in the round's order: `map` and `at`, the ship's own place docked there
+         (yards, the world's axes); `facing`, its orientation there; `arrive` and `depart`, into the round. The
+         ship is docked there while `arrive <= now < depart`, and next docks there in
+         `(arrive + period - now) % period`. Each of the five ships stops a minute at each of its two docks.
+       - `offset`: where a passenger may stand, in the ship's own frame (yards): the transport position a
+         movement packet carries. `deck`: that place in the world while the ship is docked at the stop (`at`
+         plus the offset turned by `facing`). Both are left out for a model whose deck isn't known.
+       - Yards have two decimals, radians four; the name runs to the line's end.
+     - **Where a passenger may stand** (`transports::deck`, by display), read from each model's collision as the
+       bake has it (`data/nav/models`, the frame a movement packet's offset is in):
+       - The three boats (176310, 176244, 20808; display 3015, `transportship.wmo`): offset `-6 0 6.1`, the
+         middle of the waist, the open main deck (its floor at z 6.1 for x from -12 to 2 and y within 8 either
+         side). The rail's two gaps, where a pier's plank meets the ship, are at `-1 ±11.5 6.1`.
+       - The two zeppelins (164871, 175080; display 3031, `transport_zeppelin.wmo`): offset `0 -8 -18`, the
+         middle of the gondola's floor (z -17.8 to -18 for x from -6 to 8 and y from -14 to 0: the model hangs
+         to one side of its origin). Its two doors, where a tower's platform meets it, are at `0 0` and
+         `0 -16`, a step up (z -16.5).
+       - The pier's side differs by dock (the navmesh's ground nearest each, by a probe run once and not kept):
+         Menethil -y and Auberdine +y (176310); Rut'theran -y and Auberdine -y (176244); Ratchet -y and Booty
+         Bay +y (20808); Durotar and Tirisfal the door at y 0 (164871); Grom'gol the door at y -16 and Durotar
+         the one at y 0 (175080). The pier's end is 1 to 2.3 yards from that gap or door, and from the offset 8
+         to 9 yards (the zeppelins) or 11 to 13.5 (the boats).
+       - A rider aboard may claim any place on that floor: a move that says it is on a transport is not checked
+         for speed (`movement.rs`). The step off is checked as any move is, from where the ship last carried
+         the rider (a game master's moves are not checked at all): a run of 7 has 20.5 yards at most with the
+         defaults (`[anticheat]`), so the offset is a step from either side's pier, and from the gap or door on
+         the pier's side it is 1 to 2.3 yards.
+       - The tram's car (display 3831) has a floor too (z -10.5 to -11.3 in its own frame, level with the
+         platform where it stands), but no schedule: it is no ship (decision 117).
+     - **The alternatives**: a line in a file for the runner (it could tell the stops, but not `now`: the runner
+       doesn't know when the server's clock began); or a port of `Route::build` in peon with the ship's phase
+       read from a create, which is the bots' side and needs the ship on the bot's map first.
+     - Tests: `a_ships_schedule_tells_its_round_and_when_it_docks` (`tests_travel`, the world at 25: `now`
+       against the machine's clock times 25; each stop's line against the route's keyframes and against where
+       the route has the ship at `arrive`, `depart` and a millisecond either side; the wait the contract gives
+       ends docked there) and, extended, on the real data,
+       `the_five_ships_schedules_tell_their_docks_and_their_decks_are_floors` (176310, 176244, 20808, 164871,
+       175080: the rounds, docks and times the inventory read, a minute at each dock; each deck's spot a floor of
+       the model with three yards clear over it; at each dock the navmesh's ground within 16 yards of the spot,
+       at its height). The models and the navmesh are the bake's: run on a data folder without them, those two
+       checks are passed over and it says so.
+
+116. **`.graveyard` stands in for the guides' "logout skip"** (2026-12-10; `feat/travel`; the integrator's choice
+     for the bots while you were away, yours to overrule). RestedXP's guides say "logout skip" 127 times: log out
+     at a spot from which the live game brings the character back at a graveyard, a walk saved. wvs logs a
+     character in where it logged out, and the rule the live game applies there I don't know.
+     - **What it is**: `.graveyard` (a game master's, as every bot is) sends the living player who says it to the
+       graveyard a death where they stand would send their spirit to: `death::nearest_graveyard` with the zone a
+       release takes (the area's own, then the zone's, then the nearest on the map, of their side's; a dungeon's
+       by its entrance), by a near teleport or, to another map, a far one. They stay alive, with what they had.
+       They are told where first (`Graveyard: map <id> at <x> <y> <z>`): a far teleport takes them from the map
+       that answers.
+     - **Refused**, with a line saying so: in combat, as a logout is (`You are in combat.`); dead (`You are
+       dead.`: a release does it); in flight; in a battleground; with no graveyard to go to (`There is no
+       graveyard for you here.`).
+     - **It costs nothing by itself**: no wait, no wear, no sickness. peon says it where a guide says "logout
+       skip" and waits a logout's 20 seconds itself; the server holds no one.
+     - **The alternative**: find the live game's rule and build it into the login. That changes every login at
+       such a spot, for players too, on a rule not known here; the command changes nothing for anyone who doesn't
+       say it.
+     - **Not checked**: that a death's graveyard (by zone and side) is the one the live game's logout picks at
+       each of the guides' 127 spots. No source for that rule is on this machine.
+     - Tests (`tests_travel`): `the_graveyard_command_takes_the_living_where_a_death_would_send_them` (refused in
+       combat and dead; to her side's graveyard, not the Horde's nearer one, alive and whole; her death at the
+       same spot releases to the same one; a player who is no game master has no such command) and
+       `the_graveyard_command_tells_of_a_graveyard_across_the_sea_before_it_goes`.
+
+117. **The Deeprun Tram is baked, beside the checkout, and can be walked; its cars' animation carries them to the
+     other station** (2026-12-10; `feat/travel`).
+     - **The bake**: map 369 (`DeeprunTram`), with `wvs-setup --maps DeeprunTram` from the client
+       `data/nav/setup.json` records, into `/local/home/wallenx/other/nav-tram/nav` and not the checkout's `data/`
+       (live runs load that; installing it is the integrator's): `DeeprunTram.map`, `DeeprunTram.build.json` and
+       twelve tiles (`DeeprunTram_27..32_31..32.nav`), 30 MB, format 13, none failed. The map is one WMO with no
+       terrain tiles, so no terrain is baked: the tube's floor is the mesh's. The `models/` beside it are the
+       checkout's file for file (942, the same sha256), and its `setup.json` the same. To install, copy the
+       fourteen `DeeprunTram*` files into `data/nav/`. It was baked with the `wvs-setup` the worktree's `target/`
+       came with (a release build of 10:50 that day), not one built from this branch.
+     - **It can be walked**: each door in (area trigger 2175 from Ironforge, 2173 from Stormwind) arrives on the
+       mesh. From each arrival a path reaches the door out (2166, 2171), the station's three platforms (they
+       join round the tracks' ends), the platform's edge 8.5 yards either side of where each of the six cars
+       stands at that station, the two pits (z -13.86, by the ramps at the platforms' tunnel ends) and every
+       creature of the station, the rats of the platforms and the pits among them. The tunnel itself is walked
+       from station to station, 2,572 yards, each way. The creatures at z -120 are the sea's, outside the glass,
+       and are passed over.
+     - **The cars' far ends**: `transports::animation_position` took the turned offset's y away from where the
+       object stands. The six cars stand turned a quarter about z, three each way, with frames along their own x
+       of up to 2,483 yards: taken away, each car's far end was far outside the tube (176080's at y 4,955);
+       added, it is over the other station's pit with a platform either side. Nothing called the function but a
+       test of a lift's z, so nothing in play changed. Of the other animated objects the database has, only the
+       lifts of entry 152614 (half a yard) and the Scaffold Cars (a fiftieth) leave their z at all.
+     - **The cars and the lifts are still not carried by the server**, and the bots don't need them to be: a
+       movement packet that says it is on a transport is not checked for speed, whatever the transport, and the
+       server keeps the place the packet gives (`movement.rs`; `tests_review2`'s
+       `a_move_on_deck_is_not_pulled_back_for_speed`, a claimed deck 500 yards on with no transport in the
+       world). A rider by claim goes up Thunder Bluff's and the Undercity's lifts and across the tram as its own
+       client carries it. Carrying them (a rider's place kept from `animation_position` on the world's clock) is
+       correctness (the review's H1: a claimed transport isn't checked) and is left: until then the server
+       believes any place a claimed rider gives.
+     - **The alternative** to baking beside the checkout was to write into `data/nav/`, under other agents'
+       running servers.
+     - Tests, extended, on the real data: `the_deeprun_trams_doors_lead_in_and_out` (`tests_p3_network_real`: 2173
+       and 2175 lead in to map 369, the one tram and no copy; 2171 and 2166 lead out to Stormwind and Ironforge;
+       it needs no bake) and `the_deeprun_tram_is_walkable_from_its_doors_to_its_cars` (`tests_travel`: all of
+       the above on the bake, passed over where `DeeprunTram.map` isn't in the data's `nav/`; with the y taken
+       away again it fails: car 176080's far end is at y 4,955, over nothing).
 
 ## Left for later, and why

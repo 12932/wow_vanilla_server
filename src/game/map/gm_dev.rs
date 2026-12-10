@@ -20,7 +20,7 @@ pub const HELP: &str = ".additem <item> [count], .addquest <quest>, .learn <spel
 .weather fine|rain|snow|storm [0..1] [permanent]|auto, .instance info|reset|switch <id>|raid-reset <map>|data [field], \
 .bg join <warsong|arathi|alterac>|start|info|leave, .mail <name> <text>, .debug cooldowns|durability <percent>|\
 events [start|stop <id>]|explore|position [guid]|professions|reputation [<faction>|add|set <faction> <n>|war <faction> on|off|find <name>]|\
-skill <id> <value>|skills|spells|taxi|transport|random equipment, .event list [all]|start <id>|stop <id>|<id>, .record [on [name]|off|mark <text>]";
+skill <id> <value>|skills|spells|taxi|transport [list|schedule [entry]]|random equipment, .event list [all]|start <id>|stop <id>|<id>, .record [on [name]|off|mark <text>]";
 
 /// The level a command here needs, if it is one of these: looking is for
 /// moderators, the rest for game masters.
@@ -2671,6 +2671,28 @@ fn debug(map: &mut Map, g: Guid, args: &[&str]) -> Option<String> {
                     here.join(", ")
                 }
             ))
+        }
+        ["transport", "schedule", rest @ ..] => {
+            let routes = crate::game::transports::routes(&map.realm);
+            let asked: Vec<&crate::game::transports::Route> = match rest {
+                [] => routes
+                    .iter()
+                    .filter(|r| r.maps().contains(&map.key.map))
+                    .collect(),
+                [entry] => routes
+                    .iter()
+                    .filter(|r| entry.parse() == Ok(r.entry))
+                    .collect(),
+                _ => return Some("Use: .debug transport schedule [entry]".into()),
+            };
+            if asked.is_empty() {
+                return Some("No such transport.".into());
+            }
+            let lines: Vec<String> = asked
+                .into_iter()
+                .flat_map(|r| crate::game::transports::schedule(&map.realm.data, r))
+                .collect();
+            Some(lines.join("\n"))
         }
         ["random", "equipment"] => random_equipment(map, g),
         _ => Some(format!("Usage: {HELP}")),
