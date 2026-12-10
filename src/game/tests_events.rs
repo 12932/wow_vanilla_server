@@ -18,16 +18,16 @@ use crate::game::map::{Map, MapHandle, MapKey, quests};
 static DB: std::sync::LazyLock<std::path::PathBuf> =
     std::sync::LazyLock::new(|| crate::game::harness::real_data("db"));
 
-fn have_data() -> bool {
+pub(crate) fn have_data() -> bool {
     DB.as_path().join("vmangos.sqlite").exists()
 }
 
-fn realm() -> Arc<Realm> {
+pub(crate) fn realm() -> Arc<Realm> {
     harness::realm_with(crate::game::harness::load_real(DB.as_path()))
 }
 
 /// A player of `race` and `class` at `level`, in the world.
-async fn hero(
+pub(crate) async fn hero(
     realm: &Arc<Realm>,
     account: &str,
     race: Race,
@@ -50,7 +50,7 @@ async fn hero(
 }
 
 /// The first creature of `entry` alive here, and where it stands.
-fn npc(m: &Map, entry: u32) -> Option<(Guid, Vector3d)> {
+pub(crate) fn npc(m: &Map, entry: u32) -> Option<(Guid, Vector3d)> {
     let mut all: Vec<_> = m
         .creatures
         .iter()
@@ -62,7 +62,7 @@ fn npc(m: &Map, entry: u32) -> Option<(Guid, Vector3d)> {
 }
 
 /// The nearest object of `entry` here.
-fn object(m: &Map, entry: u32) -> Option<(Guid, Vector3d)> {
+pub(crate) fn object(m: &Map, entry: u32) -> Option<(Guid, Vector3d)> {
     let mut all: Vec<_> = m
         .gameobjects
         .iter()
@@ -74,7 +74,7 @@ fn object(m: &Map, entry: u32) -> Option<(Guid, Vector3d)> {
 }
 
 /// `c` at `at`, at once.
-async fn put(map: &MapHandle, c: &mut Client, at: Vector3d) {
+pub(crate) async fn put(map: &MapHandle, c: &mut Client, at: Vector3d) {
     let g = c.guid;
     map.query(move |m| m.teleport(g, m.key, at, 0.0)).await;
     c.wait_for("MSG_MOVE_TELEPORT_ACK", |m| {
@@ -98,7 +98,7 @@ async fn put(map: &MapHandle, c: &mut Client, at: Vector3d) {
 }
 
 /// Two yards off `at`.
-fn beside(at: Vector3d) -> Vector3d {
+pub(crate) fn beside(at: Vector3d) -> Vector3d {
     Vector3d {
         x: at.x + 2.0,
         y: at.y,
@@ -106,7 +106,10 @@ fn beside(at: Vector3d) -> Vector3d {
     }
 }
 
-async fn until(map: &MapHandle, what: impl Fn(&Map) -> bool + Send + Clone + 'static) -> bool {
+pub(crate) async fn until(
+    map: &MapHandle,
+    what: impl Fn(&Map) -> bool + Send + Clone + 'static,
+) -> bool {
     for _ in 0..500 {
         let w = what.clone();
         if map.query(move |m| w(m)).await.unwrap_or(false) {
@@ -118,7 +121,7 @@ async fn until(map: &MapHandle, what: impl Fn(&Map) -> bool + Send + Clone + 'st
 }
 
 /// [`until`], free to change the map as it looks.
-async fn until_mut(
+pub(crate) async fn until_mut(
     map: &MapHandle,
     what: impl Fn(&mut Map) -> bool + Send + Clone + 'static,
 ) -> bool {
@@ -132,11 +135,11 @@ async fn until_mut(
     false
 }
 
-fn logged(m: &Map, g: Guid, quest: u32) -> bool {
+pub(crate) fn logged(m: &Map, g: Guid, quest: u32) -> bool {
     m.players[&g].journal.has(quest)
 }
 
-fn done(m: &Map, g: Guid, quest: u32) -> bool {
+pub(crate) fn done(m: &Map, g: Guid, quest: u32) -> bool {
     let p = &m.players[&g];
     let q = m.realm.data.npc.quests.get(&quest).expect("quest");
     p.journal
@@ -144,13 +147,13 @@ fn done(m: &Map, g: Guid, quest: u32) -> bool {
         .is_some_and(|s| quests::complete(p, q, &p.journal.log[s]))
 }
 
-fn rewarded(m: &Map, g: Guid, quest: u32) -> bool {
+pub(crate) fn rewarded(m: &Map, g: Guid, quest: u32) -> bool {
     m.players[&g].journal.rewarded.contains(&quest)
 }
 
 /// Where `entry` (a creature, else an object) is spawned: its map and
 /// place.
-fn spawn_of(realm: &Realm, entry: u32) -> Option<(u32, Vector3d)> {
+pub(crate) fn spawn_of(realm: &Realm, entry: u32) -> Option<(u32, Vector3d)> {
     let data = &realm.data;
     let mut creatures: Vec<_> = data
         .creature_spawns
@@ -182,7 +185,7 @@ fn spawn_of(realm: &Realm, entry: u32) -> Option<(u32, Vector3d)> {
 
 /// `c` at `at` in map `id`, by a teleport across maps if need be: the
 /// map they are in then.
-async fn go(realm: &Arc<Realm>, c: &mut Client, id: u32, at: Vector3d) -> MapHandle {
+pub(crate) async fn go(realm: &Arc<Realm>, c: &mut Client, id: u32, at: Vector3d) -> MapHandle {
     let g = c.guid;
     let from = realm.registry.online(g).expect("online").map();
     let here = from.query(|m| m.key.map).await.unwrap();
@@ -202,7 +205,11 @@ async fn go(realm: &Arc<Realm>, c: &mut Client, id: u32, at: Vector3d) -> MapHan
 
 /// `c` beside the spawn of `entry`: the map, the creature or object, and
 /// where it stands.
-async fn visit(realm: &Arc<Realm>, c: &mut Client, entry: u32) -> (MapHandle, Guid, Vector3d) {
+pub(crate) async fn visit(
+    realm: &Arc<Realm>,
+    c: &mut Client,
+    entry: u32,
+) -> (MapHandle, Guid, Vector3d) {
     let (id, at) = spawn_of(realm, entry).expect("spawned");
     let map = go(realm, c, id, beside(at)).await;
     let (who, at) = map
@@ -227,7 +234,7 @@ async fn visit(realm: &Arc<Realm>, c: &mut Client, entry: u32) -> (MapHandle, Gu
 
 /// Take `quest` from the creature (or object) `giver`, beside it, its
 /// earlier quests done: the map it is in.
-async fn take(
+pub(crate) async fn take(
     realm: &Arc<Realm>,
     c: &mut Client,
     giver: u32,
@@ -267,7 +274,7 @@ async fn take(
 }
 
 /// Turn `quest` in at `ender`, beside it.
-async fn turn_in(realm: &Arc<Realm>, c: &mut Client, ender: u32, quest: u32) {
+pub(crate) async fn turn_in(realm: &Arc<Realm>, c: &mut Client, ender: u32, quest: u32) {
     let g = c.guid;
     let (map, who, _) = visit(realm, c, ender).await;
     map.query(move |m| quests::choose_reward(m, g, who, quest, 0))
@@ -279,7 +286,7 @@ async fn turn_in(realm: &Arc<Realm>, c: &mut Client, ender: u32, quest: u32) {
 }
 
 /// A creature of `entry`, `yards` before `g`.
-fn spawn(m: &mut Map, g: Guid, entry: u32, yards: f32) -> Guid {
+pub(crate) fn spawn(m: &mut Map, g: Guid, entry: u32, yards: f32) -> Guid {
     let data = m.realm.data.clone();
     let t = data.creature_template(entry).cloned().expect("template");
     let p = &m.players[&g];
@@ -302,7 +309,7 @@ fn spawn(m: &mut Map, g: Guid, entry: u32, yards: f32) -> Guid {
     m.add_creature(c)
 }
 
-fn item_at(m: &Map, g: Guid, entry: u32) -> Option<(u8, u8)> {
+pub(crate) fn item_at(m: &Map, g: Guid, entry: u32) -> Option<(u8, u8)> {
     m.players[&g]
         .items
         .iter()
@@ -310,7 +317,7 @@ fn item_at(m: &Map, g: Guid, entry: u32) -> Option<(u8, u8)> {
         .map(|i| (i.bag, i.slot))
 }
 
-async fn use_on(c: &mut Client, map: &MapHandle, item: u32, target: Guid) {
+pub(crate) async fn use_on(c: &mut Client, map: &MapHandle, item: u32, target: Guid) {
     let g = c.guid;
     let (bag, slot) = map
         .query(move |m| {
@@ -378,7 +385,7 @@ async fn curing_the_sick(
 }
 
 /// The id of the option in `npc`'s menu that reads `text`.
-async fn option(c: &mut Client, npc: Guid, text: &'static str) -> u32 {
+pub(crate) async fn option(c: &mut Client, npc: Guid, text: &'static str) -> u32 {
     c.send(CMSG_GOSSIP_HELLO { guid: npc }).await;
     c.wait_for("the menu", |m| match m {
         ServerOpcodeMessage::SMSG_GOSSIP_MESSAGE(g) if g.guid == npc => g
@@ -391,7 +398,7 @@ async fn option(c: &mut Client, npc: Guid, text: &'static str) -> u32 {
     .await
 }
 
-async fn choose(c: &Client, npc: Guid, option: u32) {
+pub(crate) async fn choose(c: &Client, npc: Guid, option: u32) {
     c.send(CMSG_GOSSIP_SELECT_OPTION {
         guid: npc,
         gossip_list_id: option,
@@ -400,7 +407,7 @@ async fn choose(c: &Client, npc: Guid, option: u32) {
     .await;
 }
 
-async fn emote_at(c: &Client, emote: TextEmote, target: Guid) {
+pub(crate) async fn emote_at(c: &Client, emote: TextEmote, target: Guid) {
     c.send(CMSG_TEXT_EMOTE {
         text_emote: emote,
         emote: 0,
@@ -442,7 +449,7 @@ async fn the_spider_god(realm: &Arc<Realm>) {
     turn_in(realm, &mut c, 3188, QUEST).await;
 }
 
-fn health(m: &Map, g: Guid) -> (u32, u32) {
+pub(crate) fn health(m: &Map, g: Guid) -> (u32, u32) {
     m.unit_fields(g).map_or((0, 0), |f| {
         (
             f.get_u32(crate::game::fields::UNIT_FIELD_HEALTH),
@@ -453,7 +460,7 @@ fn health(m: &Map, g: Guid) -> (u32, u32) {
 
 /// `g` hits `victim` until `stop` holds (or it is dead): a tenth of its
 /// health at a time.
-async fn beat(
+pub(crate) async fn beat(
     map: &MapHandle,
     g: Guid,
     victim: Guid,
@@ -479,7 +486,7 @@ async fn beat(
     }
 }
 
-fn hostile(m: &Map, a: Guid, b: Guid) -> bool {
+pub(crate) fn hostile(m: &Map, a: Guid, b: Guid) -> bool {
     crate::game::map::combat::can_attack(m, a, b)
 }
 
@@ -509,7 +516,7 @@ async fn beat_bartleby(realm: &Arc<Realm>) {
 }
 
 /// The cast under way ends now.
-fn finish_cast(m: &mut Map, g: Guid) {
+pub(crate) fn finish_cast(m: &mut Map, g: Guid) {
     let now = m.now;
     if let Some(c) = m
         .players
@@ -771,7 +778,7 @@ async fn honoring_a_hero(realm: &Arc<Realm>) {
 }
 
 /// `c` steps into area trigger `id`: the map it is in.
-async fn step_in(realm: &Arc<Realm>, c: &mut Client, id: u32) -> MapHandle {
+pub(crate) async fn step_in(realm: &Arc<Realm>, c: &mut Client, id: u32) -> MapHandle {
     let t = realm
         .data
         .area_triggers
@@ -904,7 +911,7 @@ async fn childrens_week(realm: &Arc<Realm>) {
 
 /// The map's scripts and creature timers `by` on: what waits on them
 /// comes sooner.
-fn skip(m: &mut Map, by: Duration) {
+pub(crate) fn skip(m: &mut Map, by: Duration) {
     for r in m.scripts.runs.iter_mut() {
         if let Some(t) = r.started.checked_sub(by) {
             r.started = t;
@@ -1059,7 +1066,7 @@ async fn the_databases_own(realm: &Arc<Realm>) {
     turn_in(realm, &mut c, 7802, SMITH).await;
 }
 
-fn wanted(name: &str) -> bool {
+pub(crate) fn wanted(name: &str) -> bool {
     let yes = std::env::var("EVENTS_ONLY").map_or(true, |v| v.split(',').any(|w| w == name));
     if yes {
         eprintln!("event quests: {name}");

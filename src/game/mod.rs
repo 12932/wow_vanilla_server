@@ -1354,6 +1354,8 @@ mod tests_robust;
 #[cfg(test)]
 mod tests_rogue_dps;
 #[cfg(test)]
+mod tests_route_walks;
+#[cfg(test)]
 mod tests_record;
 #[cfg(test)]
 mod tests_rules;

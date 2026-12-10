@@ -2537,5 +2537,40 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        it needs no bake) and `the_deeprun_tram_is_walkable_from_its_doors_to_its_cars` (`tests_travel`: all of
        the above on the bake, passed over where `DeeprunTram.map` isn't in the data's `nav/`; with the y taken
        away again it fails: car 176080's far end is at y 4,955, over nothing).
+118. **The levelling routes' scripted quests walked on the real data, and the two that stalled** (2026-12-10;
+     `feat/quests-walks`, from the inventory of the routes' quests: some 35 whose server side had only been checked
+     as "its source is in reach"). Each is now an extended test (`tests_route_walks`): a character of the quest's
+     race and class takes it, does what a player does, and is rewarded. Thirty-seven quests, and the nine beached
+     sea creatures of Darkshore, in thirty-two tests; all but two passed as wvs stood. Those two stalled in wvs
+     itself:
+     - **A quest object a key opens is used.** The Demon Seed (924) wants two things: the Altar of Fire (3525, a
+       quest object locked to the Flawed Power Stone) used, and the word of the stone's spell (Disruption, 5099:
+       open lock, quest complete, event 510). wvs opened the lock and ran the altar's scripts, but counted no use
+       of it, so the quest stayed half done whatever its player did. `professions::opened` now credits the quests
+       that ask for a quest object's use when a key or a spell opens it, as mangos's `Spell::SendLoot` does at a
+       goober (`CastedCreatureOrGO`): from memory of mangos-classic's source, no copy being on this machine.
+       **Alternative left**: the whole of a hand's use there (`objects::goober`: its animation, trap, spell and
+       page), which is more than mangos does at an opened lock.
+     - **Muglash goes on when his brazier is put out.** Vorsha the Lasher (6641): his walk's last point sets his
+       AI's phase 1 and lets the Naga Brazier be used; his waves start in phase 2 (his event 1271702, "after
+       brazier is extinguished"), and no row of any script table sets that phase. The brazier (178247) is a button
+       whose trap (178248) casts Muglash's Brazier Trap (20863), a dummy whose one script target is Muglash.
+       `event_quests::effect` takes that dummy landing on him as he waits (phase 1) for the brazier put out: phase
+       2. **Inferred from the data** (his events' phase masks and comments, the trap's spell and its target), not
+       read in vmangos's C++, which must do as much somewhere. **Alternative left**: the walk ignored until the
+       source is at hand; the quest can't be done without the step.
+     - **The walks' own faults, for the next to write one**: an object's number can be a creature's too (the three
+       Mulgore wells are archaeologists, Lillith's table an Elder Mistvale Gorilla), so `tests_events::visit`, which
+       looks for a creature first, went to the wrong continent (`at_object` here); Verog is summoned to one spot,
+       not beside the Kolkar that died; the Filled Cleansing Bowl isn't set down in a fight; and Muglash's next
+       wave comes of his walk home from a fight, so a wave killed before it reaches him brings none.
+     - **Not changed**: what a crowd meets at the routes' one-of-a-kind targets. Hyperspawn's named rule reaches
+       none of them (all stand outside its areas; the elites, rares and scripted are left out besides), and a
+       summons that allows one at a time (the Binding's demons, Ulag) refuses the second while the first is up,
+       as the walks check.
+     - Tests, extended (`tests_route_walks`): `the_routes_event_quests_are_walked`,
+       `the_routes_taming_quests_are_walked`, `the_routes_summoned_targets_are_walked` and
+       `the_routes_escorts_and_stands_are_walked`; `the_demon_seed` and `vorsha_the_lasher` failed before the two
+       changes and pass with them.
 
 ## Left for later, and why
