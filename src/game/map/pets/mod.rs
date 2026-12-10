@@ -38,7 +38,8 @@ pub use ai::{attack as attack_target, stop as stop_where};
 pub use control::{button, handle, learn, send_spells, unpack};
 pub use hunter::{
     NPC_FLAG_STABLEMASTER, TAMER_SPELLS, beast_for, change_loyalty, give_pet, list_stable,
-    pet_xp_to_level, random_beast_for, revive as revive_pet, untrain_offer, untrainable,
+    mood_changed, pet_xp_to_level, random_beast_for, revive as revive_pet, untrain_offer,
+    untrainable,
 };
 pub use inherit::master_mods_changed;
 /// A family's passives, learned when tamed: for the tests.
@@ -564,12 +565,14 @@ pub fn effect_by(
     }
     match e.effect {
         3 if s.id == SPELL_TAME_BEAST_TICK => {
-            crate::game::map::spells::cast_triggered(
-                map,
-                caster,
-                SPELL_TAME_BEAST_TAME,
-                Some(target),
-            );
+            if let Some((hunter, beast)) = hunter::taming(map, caster) {
+                crate::game::map::spells::cast_triggered(
+                    map,
+                    hunter,
+                    SPELL_TAME_BEAST_TAME,
+                    Some(beast),
+                );
+            }
         }
         3 if s.id == rods::SPELL_DESPAWN_CASTER => rods::despawn(map, caster),
         EFFECT_TAME_CREATURE => hunter::tame(map, caster, target, s.id),

@@ -92,6 +92,36 @@ pub fn tame_check(map: &Map, hunter: Guid, target: Option<Guid>) -> Option<PetTa
     None
 }
 
+/// Whose taming, and of what, Tame Beast's tick cast by `caster` is: the
+/// hunter channelling Tame Beast and the beast the channel is at. The
+/// tick's spell aims at its caster, so the beast the aura is on casts it
+/// on itself, for the hunter whose aura it is (mangos's `EffectDummy` for
+/// 13535: the original caster, and the creature of their channel object).
+/// A hunter casting it themselves is their own.
+pub fn taming(map: &Map, caster: Guid) -> Option<(Guid, Guid)> {
+    let at = |hunter: Guid| {
+        map.players
+            .get(&hunter)?
+            .caster
+            .casting
+            .as_ref()
+            .filter(|c| c.spell == SPELL_TAME_BEAST && c.channel_until.is_some())?
+            .targets
+            .unit
+            .filter(|beast| map.creature(*beast).is_some())
+    };
+    if map.players.contains_key(&caster) {
+        return at(caster).map(|beast| (caster, beast));
+    }
+    crate::game::map::auras::auras(map, caster)?
+        .holders
+        .iter()
+        .filter(|h| h.spell == SPELL_TAME_BEAST)
+        .map(|h| h.caster)
+        .find(|hunter| at(*hunter) == Some(caster))
+        .map(|hunter| (hunter, caster))
+}
+
 /// The tame lands: the beast leaves its wild life and becomes the hunter's
 /// pet where it stood.
 pub fn tame(map: &mut Map, hunter: Guid, beast: Guid, spell: u32) {
@@ -101,7 +131,6 @@ pub fn tame(map: &mut Map, hunter: Guid, beast: Guid, spell: u32) {
         }
         return;
     }
-    let now = map.now;
     let Some(c) = map.creature(beast) else {
         return;
     };
@@ -109,7 +138,9 @@ pub fn tame(map: &mut Map, hunter: Guid, beast: Guid, spell: u32) {
     let level = c.fields.get_u32(UNIT_FIELD_LEVEL).clamp(1, 60) as u8;
     let display = c.fields.get_u32(UNIT_FIELD_NATIVEDISPLAYID);
     let r = tamed(map, hunter, entry, level, display, spell);
-    // The wild beast goes, to come back in its time.
+    // The wild beast goes, to come back on its spawn's time (mangos's
+    // `EffectTameCreature`: `ForcedDespawn`), not in five minutes whatever
+    // its spawn's is; one that is no spawn is gone.
     crate::game::map::combat::leave_combat(map, beast);
     crate::game::map::ai::forget(map, beast);
     if let Some(p) = map.players.get_mut(&hunter) {
@@ -117,16 +148,7 @@ pub fn tame(map: &mut Map, hunter: Guid, beast: Guid, spell: u32) {
         p.row.state.pets.current = Some(r.clone());
         p.row.state.pets.active = true;
     }
-    if let Some(c) = map.creature_mut(beast) {
-        c.threat.clear();
-        c.combat = Default::default();
-        c.fields.set_u32(UNIT_FIELD_HEALTH, 0);
-        c.life = crate::game::map::creature::Life::Dead {
-            corpse_until: now,
-            respawn_at: now + Duration::from_secs(300),
-        };
-        map.dead_creatures.push(beast);
-    }
+    crate::game::map::scripts::despawn(map, beast);
     summon::from_record(map, hunter, &r);
 }
 
@@ -439,13 +461,29 @@ pub fn tick(map: &mut Map, pet: Guid, now: Instant) {
 
 /// Happiness up or down; its damage follows its mood.
 pub fn change_happiness(map: &mut Map, pet: Guid, amount: i32) {
-    let data = map.realm.data.clone();
     let Some(c) = map.creature_mut(pet) else {
         return;
     };
     let before = c.fields.get_u32(UNIT_FIELD_POWER1 + POWER_HAPPINESS);
     let after = (before as i64 + i64::from(amount)).clamp(0, i64::from(HAPPINESS_MAX)) as u32;
     c.fields.set_u32(UNIT_FIELD_POWER1 + POWER_HAPPINESS, after);
+    mood_changed(map, pet, before);
+}
+
+/// A pet's happiness was `before` and is what its field now holds: its
+/// damage follows its mood, if that is another. For what sets the field
+/// itself too: Feed Pet's food comes in as a periodic energize, which left
+/// a pet fed out of its unhappiness with an unhappy pet's blows until it
+/// was next called.
+pub fn mood_changed(map: &mut Map, pet: Guid, before: u32) {
+    let data = map.realm.data.clone();
+    let Some(c) = map
+        .creature_mut(pet)
+        .filter(|c| c.pet.as_deref().is_some_and(|s| s.kind == Kind::Hunter))
+    else {
+        return;
+    };
+    let after = c.fields.get_u32(UNIT_FIELD_POWER1 + POWER_HAPPINESS);
     if damage_multiplier(before) != damage_multiplier(after) {
         let level = c.fields.get_u32(UNIT_FIELD_LEVEL) as u8;
         let health = c.fields.get_u32(UNIT_FIELD_HEALTH);

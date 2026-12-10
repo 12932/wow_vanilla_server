@@ -723,7 +723,11 @@ fn name_query(map: &Map, player: Guid, number: u32, g: Guid) {
     }
 }
 
-/// `CMSG_PET_ABANDON`: a hunter's pet is let go for good.
+/// `CMSG_PET_ABANDON`: a hunter's pet is let go for good. A charm (a
+/// taming rod's beast) is only let go: it is the creature it was again,
+/// where it stands, and turns on the one who held it (mangos's
+/// `HandlePetAbandon`: `Uncharm` for the player's charm, `Unsummon` for a
+/// pet). Taken out of the map, a rod's beast was a spawn gone for good.
 fn abandon(map: &mut Map, player: Guid, pet: Guid) {
     let Some(kind) = state(map, pet)
         .filter(|s| s.owner == player)
@@ -731,6 +735,10 @@ fn abandon(map: &mut Map, player: Guid, pet: Guid) {
     else {
         return;
     };
+    if matches!(kind, Kind::Charmed | Kind::Possessed) {
+        uncharmed(map, player, pet);
+        return;
+    }
     summon::remove(map, pet);
     if kind == Kind::Hunter
         && let Some(p) = map.players.get_mut(&player)
