@@ -2474,4 +2474,29 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        at its height). The models and the navmesh are the bake's: run on a data folder without them, those two
        checks are passed over and it says so.
 
+115. **`.graveyard` stands in for the guides' "logout skip"** (2026-12-10; `feat/travel`; the integrator's choice
+     for the bots while you were away, yours to overrule). RestedXP's guides say "logout skip" 127 times: log out
+     at a spot from which the live game brings the character back at a graveyard, a walk saved. wvs logs a
+     character in where it logged out, and the rule the live game applies there I don't know.
+     - **What it is**: `.graveyard` (a game master's, as every bot is) sends the living player who says it to the
+       graveyard a death where they stand would send their spirit to: `death::nearest_graveyard` with the zone a
+       release takes (the area's own, then the zone's, then the nearest on the map, of their side's; a dungeon's
+       by its entrance), by a near teleport or, to another map, a far one. They stay alive, with what they had.
+       They are told where first (`Graveyard: map <id> at <x> <y> <z>`): a far teleport takes them from the map
+       that answers.
+     - **Refused**, with a line saying so: in combat, as a logout is (`You are in combat.`); dead (`You are
+       dead.`: a release does it); in flight; in a battleground; with no graveyard to go to (`There is no
+       graveyard for you here.`).
+     - **It costs nothing by itself**: no wait, no wear, no sickness. peon says it where a guide says "logout
+       skip" and waits a logout's 20 seconds itself; the server holds no one.
+     - **The alternative**: find the live game's rule and build it into the login. That changes every login at
+       such a spot, for players too, on a rule not known here; the command changes nothing for anyone who doesn't
+       say it.
+     - **Not checked**: that a death's graveyard (by zone and side) is the one the live game's logout picks at
+       each of the guides' 127 spots. No source for that rule is on this machine.
+     - Tests (`tests_travel`): `the_graveyard_command_takes_the_living_where_a_death_would_send_them` (refused in
+       combat and dead; to her side's graveyard, not the Horde's nearer one, alive and whole; her death at the
+       same spot releases to the same one; a player who is no game master has no such command) and
+       `the_graveyard_command_tells_of_a_graveyard_across_the_sea_before_it_goes`.
+
 ## Left for later, and why

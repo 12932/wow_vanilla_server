@@ -1,5 +1,5 @@
 //! Travelling past the starting areas: the boats' and zeppelins' clock and
-//! their schedule.
+//! their schedule, the graveyard a logout skip goes to.
 
 use std::time::{Duration, Instant};
 
@@ -332,6 +332,166 @@ async fn a_ships_round_takes_its_share_of_the_machines_time() {
         took < Duration::from_millis(u64::from(ROUND)).mul_f64(2.0 * 4.0 / SPEED),
         "two rounds took {took:?}"
     );
+}
+
+/// A graveyard for either side 300 yards east of the start, and a nearer
+/// one, 40 yards west, that is the Horde's.
+const GRAVEYARD: (f32, f32, f32) = (START.0 + 300.0, START.1, START.2);
+const HORDE_GRAVEYARD: (f32, f32, f32) = (START.0 - 40.0, START.1, START.2);
+
+fn graveyards() -> GameData {
+    use crate::game::data::Graveyard;
+    let mut d = crate::game::tests_p3_combat::data();
+    for (id, (x, y, z), faction) in [(1, GRAVEYARD, 0), (2, HORDE_GRAVEYARD, 67)] {
+        d.graveyards.push(Graveyard {
+            id,
+            map: 0,
+            x,
+            y,
+            z,
+            orientation: 0.0,
+            zone: 0,
+            faction,
+        });
+    }
+    d
+}
+
+/// The near teleport `c` is sent, taken: where it goes.
+async fn teleported(c: &mut Client) -> Vector3d {
+    let to = c
+        .wait_for("MSG_MOVE_TELEPORT_ACK", |m| match m {
+            ServerOpcodeMessage::MSG_MOVE_TELEPORT_ACK(t) => Some(t.info.position),
+            _ => None,
+        })
+        .await;
+    c.send(MSG_MOVE_TELEPORT_ACK_Client {
+        guid: c.guid,
+        movement_counter: c.teleport_order(),
+        time: Default::default(),
+    })
+    .await;
+    to
+}
+
+fn near(a: Vector3d, (x, y, z): (f32, f32, f32)) -> bool {
+    (a.x - x).abs() < 0.5 && (a.y - y).abs() < 0.5 && (a.z - z).abs() < 0.5
+}
+
+/// `.graveyard`, the stand-in for the guides' "logout skip" (decision 115):
+/// a living player goes, alive and whole, to the graveyard a death where
+/// they stand would send their spirit to, and is told where; one in
+/// combat or dead stays, and is told why; a player who is no game master
+/// has no such command.
+#[tokio::test]
+async fn the_graveyard_command_takes_the_living_where_a_death_would_send_them() {
+    use crate::game::map::death::{self, Death};
+    use crate::game::map::player::UNIT_FLAG_IN_COMBAT;
+    let realm = harness::realm_with(graveyards());
+    let mut a = Client::connect(&realm, "A");
+    let g = a.enter("Alice", Race::Human, Class::Warrior).await;
+    let map = realm.registry.online(g).unwrap().map();
+    let state = move |m: &mut crate::game::map::Map| {
+        let p = &m.players[&g];
+        (p.position(), p.death, p.fields.get_u32(UNIT_FIELD_HEALTH))
+    };
+    let (start, _, health) = on(&map, state).await;
+    // In combat: refused, as a logout is.
+    on(&map, move |m| {
+        let p = m.players.get_mut(&g).unwrap();
+        p.fields
+            .set_flag(UNIT_FIELD_FLAGS, UNIT_FLAG_IN_COMBAT, true);
+    })
+    .await;
+    a.say(".graveyard").await;
+    a.system_message("You are in combat.").await;
+    on(&map, move |m| {
+        let p = m.players.get_mut(&g).unwrap();
+        p.fields
+            .set_flag(UNIT_FIELD_FLAGS, UNIT_FLAG_IN_COMBAT, false);
+    })
+    .await;
+    assert_eq!(on(&map, state).await.0, start, "she stays");
+    // Out of it: to her side's graveyard, not the Horde's nearer one.
+    a.say(".graveyard").await;
+    let told = a.system_message("Graveyard:").await;
+    assert_eq!(
+        told,
+        format!(
+            "Graveyard: map 0 at {:.2} {:.2} {:.2}",
+            GRAVEYARD.0, GRAVEYARD.1, GRAVEYARD.2
+        )
+    );
+    let to = teleported(&mut a).await;
+    assert!(near(to, GRAVEYARD), "{to:?}");
+    let (at, death, now) = on(&map, state).await;
+    assert!(near(at, GRAVEYARD), "{at:?}");
+    assert_eq!((death, now), (Death::Alive, health), "alive and whole");
+    // It is where her death at the start sends her spirit.
+    on(&map, move |m| {
+        let p = m.players.get_mut(&g).unwrap();
+        p.movement.position = start;
+        death::kill(m, g);
+    })
+    .await;
+    a.say(".graveyard").await;
+    a.system_message("You are dead.").await;
+    assert_eq!(on(&map, state).await.0, start, "the dead stay");
+    a.clear();
+    a.send(CMSG_REPOP_REQUEST {}).await;
+    let to = teleported(&mut a).await;
+    assert!(near(to, GRAVEYARD), "her spirit's graveyard: {to:?}");
+    // A player has no such command.
+    let mut cfg = harness::test_config();
+    cfg.everyone_gm = false;
+    let (store, startup) = crate::game::store::Store::open(":memory:").unwrap();
+    let plain = crate::game::Realm::new(cfg, store, startup, graveyards(), None);
+    let mut b = Client::connect(&plain, "B");
+    let gb = b.enter("Bob", Race::Human, Class::Warrior).await;
+    b.say(".graveyard").await;
+    b.system_message("There is no such command.").await;
+    let bobs = plain.registry.online(gb).unwrap().map();
+    let at = on(&bobs, move |m| m.players[&gb].position()).await;
+    assert!(near(at, START), "{at:?}");
+}
+
+/// A graveyard on another map: the player is told where before the far
+/// teleport takes them from the map that answers.
+#[tokio::test]
+async fn the_graveyard_command_tells_of_a_graveyard_across_the_sea_before_it_goes() {
+    use crate::game::data::Graveyard;
+    const ZONE: u32 = 7_777;
+    let mut d = crate::game::tests_p3_combat::data();
+    d.graveyards.push(Graveyard {
+        id: 3,
+        map: 1,
+        x: 1000.0,
+        y: 1000.0,
+        z: 10.0,
+        orientation: 0.0,
+        zone: ZONE,
+        faction: 0,
+    });
+    let realm = harness::realm_with(d);
+    let mut a = Client::connect(&realm, "A");
+    let g = a.enter("Alice", Race::Human, Class::Warrior).await;
+    let map = realm.registry.online(g).unwrap().map();
+    // None on her map, and her zone linked to none: nowhere to go.
+    a.say(".graveyard").await;
+    a.system_message("There is no graveyard for you here.")
+        .await;
+    on(&map, move |m| m.players.get_mut(&g).unwrap().zone = ZONE).await;
+    a.say(".graveyard").await;
+    let told = a.system_message("Graveyard:").await;
+    assert_eq!(told, "Graveyard: map 1 at 1000.00 1000.00 10.00");
+    let (to, at) = a
+        .wait_for("SMSG_NEW_WORLD", |m| match m {
+            ServerOpcodeMessage::SMSG_NEW_WORLD(w) => Some((w.map, w.position)),
+            _ => None,
+        })
+        .await;
+    assert_eq!(to, Map::Kalimdor);
+    assert!(near(at, (1000.0, 1000.0, 10.0)), "{at:?}");
 }
 
 const LINER: u32 = 9_995;
