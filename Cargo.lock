@@ -766,7 +766,7 @@ dependencies = [
 [[package]]
 name = "landmark"
 version = "0.1.0"
-source = "git+https://github.com/12932/rustigator?rev=5ff80924d6e402577784b09f5ae37f951123da5f#5ff80924d6e402577784b09f5ae37f951123da5f"
+source = "git+https://github.com/12932/rustigator?rev=c089a3db01d2b6e13d0332e340d054d7c46e8003#c089a3db01d2b6e13d0332e340d054d7c46e8003"
 dependencies = [
  "glam 0.34.3",
  "log",
@@ -1214,7 +1214,7 @@ dependencies = [
 [[package]]
 name = "rustigator-mapbuild"
 version = "0.1.0"
-source = "git+https://github.com/12932/rustigator?rev=5ff80924d6e402577784b09f5ae37f951123da5f#5ff80924d6e402577784b09f5ae37f951123da5f"
+source = "git+https://github.com/12932/rustigator?rev=c089a3db01d2b6e13d0332e340d054d7c46e8003#c089a3db01d2b6e13d0332e340d054d7c46e8003"
 dependencies = [
  "ahash",
  "glam 0.34.3",
@@ -1233,7 +1233,7 @@ dependencies = [
 [[package]]
 name = "rustigator-parser"
 version = "0.1.0"
-source = "git+https://github.com/12932/rustigator?rev=5ff80924d6e402577784b09f5ae37f951123da5f#5ff80924d6e402577784b09f5ae37f951123da5f"
+source = "git+https://github.com/12932/rustigator?rev=c089a3db01d2b6e13d0332e340d054d7c46e8003#c089a3db01d2b6e13d0332e340d054d7c46e8003"
 dependencies = [
  "ahash",
  "flate2",
@@ -1247,7 +1247,7 @@ dependencies = [
 [[package]]
 name = "rustigator-pathfind"
 version = "0.1.0"
-source = "git+https://github.com/12932/rustigator?rev=5ff80924d6e402577784b09f5ae37f951123da5f#5ff80924d6e402577784b09f5ae37f951123da5f"
+source = "git+https://github.com/12932/rustigator?rev=c089a3db01d2b6e13d0332e340d054d7c46e8003#c089a3db01d2b6e13d0332e340d054d7c46e8003"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -1262,7 +1262,7 @@ dependencies = [
 [[package]]
 name = "rustigator-util"
 version = "0.1.0"
-source = "git+https://github.com/12932/rustigator?rev=5ff80924d6e402577784b09f5ae37f951123da5f#5ff80924d6e402577784b09f5ae37f951123da5f"
+source = "git+https://github.com/12932/rustigator?rev=c089a3db01d2b6e13d0332e340d054d7c46e8003#c089a3db01d2b6e13d0332e340d054d7c46e8003"
 dependencies = [
  "glam 0.34.3",
  "serde",

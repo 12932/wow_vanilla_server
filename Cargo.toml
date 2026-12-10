@@ -43,12 +43,12 @@ rayon = "1.12.0"
 
 # The navmesh (rustigator's pathfinding, under its `raw` API): its tiles
 # prepared off the map's thread and handed in (`PreparedCell`, `load_prepared`).
-rustigator-pathfind = { git = "https://github.com/12932/rustigator", rev = "5ff80924d6e402577784b09f5ae37f951123da5f" }
+rustigator-pathfind = { git = "https://github.com/12932/rustigator", rev = "c089a3db01d2b6e13d0332e340d054d7c46e8003" }
 # `Vec3` only, so not glam's default `all-types` (its f64, integer and size
 # types): whether those are built is then rustigator's glam's to say.
 glam = { version = "0.34.3", default-features = false, features = ["std"] }
 # The navmesh and terrain builds, for the data setup.
-rustigator-mapbuild = { git = "https://github.com/12932/rustigator", rev = "5ff80924d6e402577784b09f5ae37f951123da5f" }
+rustigator-mapbuild = { git = "https://github.com/12932/rustigator", rev = "c089a3db01d2b6e13d0332e340d054d7c46e8003" }
 # No `attributes` (`#[instrument]`): not used. tracing-attributes is built
 # only if rustigator's tracing asks for it.
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
