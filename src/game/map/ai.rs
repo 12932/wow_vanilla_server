@@ -625,6 +625,8 @@ pub fn update_dead(map: &mut Map) {
     if map.dead_creatures.is_empty() {
         return;
     }
+    // A named creature a crowd waits on is due sooner (`[hyperspawn]`).
+    crate::game::map::hyperspawn::named_waiting(map);
     let now = map.now;
     let dead = std::mem::take(&mut map.dead_creatures);
     let mut still = Vec::with_capacity(dead.len());

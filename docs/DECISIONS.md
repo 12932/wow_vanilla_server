@@ -1241,6 +1241,48 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
       scripted creatures (a `script_name`); named creatures, taken as a template with one spawn on its map
       (Garrick Padfoot, Grik'nir the Cold, Sarkoth, Chief Sharptusk Thornmantle are rank 0); summons, pets, owned
       units and anything without a world spawn; copies (instance maps). Exempt kills don't count in the pocket.
+      *Since 2026-12-10* a named creature is exempt from the kill rate only: a crowd waiting on it hastens it
+      (next).
+    - **Named creatures, by the crowd waiting on them** (2026-12-10; `feat/named-respawn`): your request: "We need to
+      add faster respawn logic to single spawn named targets. Lets make it based on time until combat from spawning,
+      or maybe based on players waiting around. If theres 6+ players around make them respawn after 15 seconds. Just
+      for these starting zone ones for now." The player count is what is built. A named creature (as above: one spawn
+      of its template on its map; in a hyperspawn area, hyperspawn on; its rank, a quest giver's flag, a script, a
+      summons and a copy exempt it as before) that dies with `named_crowd` (6) living players within `named_yards`
+      (50) of its spawn's home comes back `named_secs` (15) after its death, never later than its own respawn. The
+      seconds are the map's clock's, as every respawn's (`WVS_SPEED` shortens them alike); `[rates] respawn_time` is
+      in the normal respawn that caps them, not in them. `named_crowd = 0` turns it off; the three keys are live. The
+      crowd is counted as a pocket's: every living player, a GM too (a test run's bots are all GMs), the dead and the
+      ghosts not; by distance from the home, not by pocket. The kill rate has no part in it: a named creature's kills
+      still count in no pocket, and no pocket's heat is its; the kobold beside it is the curve's as before. Every
+      single-spawn creature of the areas is under it, your quest targets or not: a vendor who gives no quest, killed
+      with six about, is back in 15 s.
+    - **Players waiting about a dead one** (2026-12-10): a named creature killed with fewer about waits on its normal
+      respawn in a list of its map's (as a pocket keeps its waiting dead: no scan of the creatures), looked at once a
+      second on the way into `ai::update_dead`. With the crowd about its home then, it comes back 15 s after its
+      death, at once if that is past. The cost: with none waiting, a check of an empty list each update; with some,
+      once a second, a pass over the map's players for each (one waiting in a map of 2,000 players: 2,000 distances a
+      second).
+    - **A named creature's corpse** (2026-12-10) is a hastened creature's, as above: it stays, dead, under its GUID,
+      its loot for those it fell to, and the new one is another creature beside it. It lies `loot_wait_secs` (30) from
+      the death (its decay and its normal respawn allowing), so 15 s on past the respawn at the defaults: a party of
+      five has those 30 s, whichever of them opens it (`tests_hyperspawn`: the gold to all five, taken by one who
+      didn't strike the blow, the next one already standing). One brought forward when its 30 s are already past keeps
+      its corpse its own time out, where a pocket's is ended there: ended, the respawn would take the corpse's place
+      and whatever was left on it.
+    - **Your seven named targets** (2026-12-10), against `vmangos.sqlite` and the navmesh (`tests_hyperspawn`,
+      extended): each is rank 0, no quest giver, with no `script_name` (four are EventAI's, which exempts nothing),
+      one spawn on its map, in no pool, event or formation. Six stand in the areas and are reached: Garrick Padfoot
+      (103; area 59, his own respawn 60 to 65 s), Grik'nir the Cold (808; 132, 60 to 80 s), Samuel Fipps (1919; 154,
+      300 s), Meven Korgal (1667; 154, 60 to 65 s), Sarkoth (3281; 363, 60 to 65 s) and Chief Sharptusk Thornmantle
+      (8554; 358, 60 to 65 s). **Yarrog Baneshadow (3183) stands outside them:** in the Burning Blade Coven's deep
+      end, which the navmesh gives Durotar's id (14), like the Vile Familiars about him (above); 14 in `areas` would
+      take all of Durotar. So `named_also` (a fourth key, not in your list, in a commit of its own: empty it, or drop
+      the commit, and he waits his 60 s) lists the named creatures the rule takes wherever the navmesh puts their
+      spawn, `[3183]` by default. Only a named creature is taken by it: a kobold listed there is still a kobold.
+    - **Time until combat from spawning**, your other signal (2026-12-10): not built. Half its data is at hand: a
+      creature keeps when it came into the world (`spawned_at`); its first damage has a place (`tap::damaged`, where
+      it is tapped) but its time isn't kept. A field, and the rule to read it.
     - **Quest objects** (`objects`, on): a chest whose loot has a quest item (Milly's Harvest, Cactus Apples,
       Moonpetal Lilies, Hyacinth Mushrooms, Webwood Eggs, Equipment Boxes), or a goober a quest uses; their own
       score per pocket, over the pocket's quest objects, on the same curve. Herbs, veins and treasure chests aren't
@@ -1248,6 +1290,8 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
     - **Seeing it:** `.hyperspawn` (moderator) gives the area where the GM stands, whether it is a hyperspawn area,
       and its pocket's spawns, kills a minute, factor and what a 5-minute respawn comes to, for creatures and quest
       objects. `WVS_STATS_FILE`'s line has each map's `hot_pockets` (factor 2 or more).
+      Since 2026-12-10 it adds the named creature whose home is nearest the GM: how far off, the living players
+      within `named_yards` of it, and whether its death now would be hastened.
     - **Where the area comes from:** the navmesh (or the terrain tiles) at the spawn's place, kept per spawn once
       given; without either on a continent, what the map last worked out of the creature's or object's place, if
       anything. So a server without its navmesh and terrain has hyperspawn only where that is known.

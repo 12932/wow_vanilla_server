@@ -193,8 +193,10 @@ memory guard's timings settings; a knockback's flight ends at its arc; an unackn
   mailbox of 2,000, halves under 0.5 and 0.6, between your 10 ms and 40 ms (`[network] broadcast_batch_*`).
 - **Hyperspawn's details** (decision 77): eight sibling subzones added to your six, where the navmesh puts the
   starting creatures; a corpse with loot waits up to 30 s past a fast respawn (`loot_wait_secs`); a creature with
-  one spawn on its map counts as named and is exempt; the curve's defaults (7 s at 10 kills a minute in a pocket of
-  8, the 2 s floor from about 31).
+  one spawn on its map counts as named and is exempt from the kill rate (six players waiting within 50 yards of
+  its home bring it back 15 s after its death: `named_crowd`, `named_secs`, `named_yards`; Yarrog Baneshadow, in
+  the part of his cave the navmesh calls Durotar, by `named_also`, a key not in your list); the curve's defaults
+  (7 s at 10 kills a minute in a pocket of 8, the 2 s floor from about 31).
 - **`.durability off`** (decision 78) leaves resurrection sickness (an aura, not wear); `.debug durability` is
   refused while it's off.
 - **A moderator or above logs out at once** anywhere (mangos's `InstantLogout`).

@@ -1161,8 +1161,11 @@ ffa_grace_secs = 20
 # that heats a pocket brings its waiting dead's respawns forward too.
 # Rares, elites, bosses, named creatures (a template with
 # one spawn on its map), quest givers, scripted creatures and summons
-# are left as they are. A GM's `.hyperspawn` shows the pocket they
-# stand in.
+# are left as they are, but for a named creature with a crowd
+# waiting on it: `named_crowd` living players within `named_yards`
+# of its home bring it back `named_secs` after its death. A GM's
+# `.hyperspawn` shows the pocket they stand in and the named
+# creature nearest them.
 [hyperspawn]
 
 # Hyperspawn on.
@@ -1231,6 +1234,33 @@ objects = true
 # comes back at its time, one no one loots after this.
 # Default 30. Range 0 to 3600, clamped. Changes at a reload.
 loot_wait_secs = 30
+
+# Living players within `named_yards` of a named creature's home
+# at which it comes back `named_secs` after its death, not at its
+# normal time: there when it dies, or gathered while it waits.
+# Rank, quest givers, scripts and summons exempt it as they do
+# the rest. 0 turns this off.
+# Default 6. Range 0 to 10000, clamped. Changes at a reload.
+named_crowd = 6
+
+# Seconds from a named creature's death to its respawn with such
+# a crowd about (never longer than its normal respawn). Its
+# corpse stays with its loot as a hastened creature's does, the
+# new one beside it.
+# Default 15.0. Range 0 to 3600, clamped. Changes at a reload.
+named_secs = 15.0
+
+# How far from a named creature's home, in yards, a living
+# player counts in its crowd.
+# Default 50.0. Range 1 to 533, clamped. Changes at a reload.
+named_yards = 50.0
+
+# Named creatures, by template, the named rule takes though the
+# navmesh puts their spawn outside `areas`: 3183 Yarrog Baneshadow
+# stands in the deep end of the Burning Blade Coven, which the
+# navmesh gives Durotar's own id. Only a named creature is taken.
+# Default [3183]. Changes at a reload.
+named_also = [3183]
 
 # The fight record (docs/TESTING.md): a map copy's every unit's place
 # and state, sampled, and each move, cast, aura, blow, heal, death,

@@ -1028,8 +1028,11 @@ settings! {
     /// that heats a pocket brings its waiting dead's respawns forward too.
     /// Rares, elites, bosses, named creatures (a template with
     /// one spawn on its map), quest givers, scripted creatures and summons
-    /// are left as they are. A GM's `.hyperspawn` shows the pocket they
-    /// stand in.
+    /// are left as they are, but for a named creature with a crowd
+    /// waiting on it: `named_crowd` living players within `named_yards`
+    /// of its home bring it back `named_secs` after its death. A GM's
+    /// `.hyperspawn` shows the pocket they stand in and the named
+    /// creature nearest them.
     pub struct HyperspawnConfig in "hyperspawn" {
         /// Hyperspawn on.
         enabled: bool = true, Any, Live, "";
@@ -1074,6 +1077,25 @@ settings! {
         /// left on it (or a skin) holds its respawn back: one looted clean
         /// comes back at its time, one no one loots after this.
         loot_wait_secs: u64 = 30, Clamp(0.0, 3600.0), Live, "";
+        /// Living players within `named_yards` of a named creature's home
+        /// at which it comes back `named_secs` after its death, not at its
+        /// normal time: there when it dies, or gathered while it waits.
+        /// Rank, quest givers, scripts and summons exempt it as they do
+        /// the rest. 0 turns this off.
+        named_crowd: u32 = 6, Clamp(0.0, 10_000.0), Live, "";
+        /// Seconds from a named creature's death to its respawn with such
+        /// a crowd about (never longer than its normal respawn). Its
+        /// corpse stays with its loot as a hastened creature's does, the
+        /// new one beside it.
+        named_secs: f32 = 15.0, Clamp(0.0, 3600.0), Live, "";
+        /// How far from a named creature's home, in yards, a living
+        /// player counts in its crowd.
+        named_yards: f32 = 50.0, Clamp(1.0, 533.0), Live, "";
+        /// Named creatures, by template, the named rule takes though the
+        /// navmesh puts their spawn outside `areas`: 3183 Yarrog Baneshadow
+        /// stands in the deep end of the Burning Blade Coven, which the
+        /// navmesh gives Durotar's own id. Only a named creature is taken.
+        named_also: Vec<u32> = vec![3183], Any, Live, "";
     }
 }
 

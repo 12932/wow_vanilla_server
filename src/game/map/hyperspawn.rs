@@ -29,6 +29,15 @@
 //! or a skin on it, for `loot_wait_secs` at most: a two-second respawn
 //! mustn't take a kill's loot from under its looter (wvs respawns a
 //! creature in its corpse's place, so a respawn ends the corpse).
+//!
+//! A named creature (a template with one spawn on its map) is no pocket's:
+//! its kills count nowhere and no kill rate hastens it. A crowd waiting on
+//! it does: with `named_crowd` living players within `named_yards` of its
+//! home when it dies, it comes back `named_secs` after its death, beside
+//! its corpse; one already dead and waiting is brought forward as soon as
+//! that many stand there. The map keeps the few waiting ones in a list and
+//! looks at it once a second ([`named_waiting`]). One the navmesh puts
+//! outside the area it stands in is named in `named_also`.
 
 use std::time::{Duration, Instant};
 
@@ -51,6 +60,8 @@ const GO_CHEST: u8 = 3;
 const GO_GOOBER: u8 = 10;
 /// A factor at which a pocket counts as hot, for the stats line.
 const HOT: f32 = 2.0;
+/// How often the named dead waiting are looked at for a crowd about them.
+const NAMED_LOOK: Duration = Duration::from_secs(1);
 
 /// A map's hyperspawn state.
 #[derive(Debug, Default)]
@@ -69,6 +80,11 @@ pub struct Hyperspawn {
     /// its respawn unhastened. A kill that heats the pocket brings theirs
     /// forward too ([`creature_died`]).
     waiting: AHashMap<PocketKey, Vec<Waiting>>,
+    /// The named dead waiting on their respawn, of no pocket: a crowd about
+    /// one's home brings its respawn forward ([`named_waiting`]).
+    named: Vec<Waiting>,
+    /// When the named dead are next looked at.
+    named_look: Option<Instant>,
 }
 
 /// A dead creature waiting on its respawn, in its pocket.
@@ -120,6 +136,9 @@ struct Census {
     objects: AHashMap<PocketKey, u32>,
     /// Templates with one spawn on the map: named creatures.
     named: AHashSet<u32>,
+    /// Those of them hyperspawn may speed up, by their template: each one's
+    /// spawn, entry and home.
+    named_homes: Vec<(u32, u32, Vector3d)>,
 }
 
 fn pocket_of(x: f32, y: f32, yards: f32) -> PocketKey {
@@ -242,11 +261,22 @@ fn census(map: &mut Map, yards: f32) -> &Census {
             .map(|(e, _)| *e)
             .collect();
         let mut creatures: AHashMap<PocketKey, u32> = AHashMap::new();
+        let mut named_homes = Vec::new();
         for s in spawns {
-            let counts = s.entries.first().is_some_and(|e| {
-                !named.contains(e) && data.creature_template(*e).is_some_and(creature_eligible)
-            });
-            if counts {
+            let Some(e) = s.entries.first().copied() else {
+                continue;
+            };
+            if !data.creature_template(e).is_some_and(creature_eligible) {
+                continue;
+            }
+            if named.contains(&e) {
+                let home = Vector3d {
+                    x: s.x,
+                    y: s.y,
+                    z: s.z,
+                };
+                named_homes.push((s.guid, e, home));
+            } else {
                 *creatures.entry(pocket_of(s.x, s.y, yards)).or_default() += 1;
             }
         }
@@ -266,6 +296,7 @@ fn census(map: &mut Map, yards: f32) -> &Census {
             creatures,
             objects,
             named,
+            named_homes,
         });
     }
     map.hyperspawn.census.as_ref().expect("just worked out")
@@ -329,12 +360,19 @@ pub fn creature_died(
     {
         return (base, corpse);
     }
-    if !area_of(map, Kind::Creature, spawn, home, known).is_some_and(|a| h.areas.contains(&a)) {
+    let inside =
+        area_of(map, Kind::Creature, spawn, home, known).is_some_and(|a| h.areas.contains(&a));
+    // Outside the areas, only a named creature listed as standing in one
+    // (`named_also`: where the navmesh gives its place another's id).
+    if !inside && !h.named_also.contains(&entry) {
         return (base, corpse);
     }
     let key = pocket_of(home.x, home.y, h.pocket_yards);
     let census = census(map, h.pocket_yards);
     if census.named.contains(&entry) {
+        return named_died(map, g, home, base, corpse, h);
+    }
+    if !inside {
         return (base, corpse);
     }
     let counts = census.creatures.clone();
@@ -397,6 +435,117 @@ fn hasten_waiting(map: &mut Map, key: PocketKey, f: f32, h: &HyperspawnConfig, w
     if !list.is_empty() {
         map.hyperspawn.waiting.insert(key, list);
     }
+}
+
+/// The living players within `yards` of `home`: those waiting about a
+/// named creature's place. Counted as a pocket's [`crowd`] counts them
+/// (every living player, a GM too), by distance, not by pocket.
+fn about(map: &Map, home: Vector3d, yards: f32) -> usize {
+    map.players
+        .values()
+        .filter(|p| p.death == Death::Alive)
+        .filter(|p| crate::game::map::combat::dist(p.position(), home) <= yards)
+        .count()
+}
+
+/// A named creature's respawn with a crowd about its home: `named_secs`,
+/// never longer than its own.
+fn named_respawn(base: Duration, h: &HyperspawnConfig) -> Duration {
+    Duration::from_secs_f32(h.named_secs.max(0.0)).min(base)
+}
+
+/// A named creature of a hyperspawn area died, its home at `home`: with a
+/// crowd about it, it comes back `named_secs` on, its corpse as a hastened
+/// one's ([`creature_died`]); without, at its own time, and waits in the
+/// map's list for one to gather ([`named_waiting`]).
+fn named_died(
+    map: &mut Map,
+    g: Guid,
+    home: Vector3d,
+    base: Duration,
+    corpse: Duration,
+    h: &HyperspawnConfig,
+) -> (Duration, Duration) {
+    // Its last death's wait, if the list wasn't looked at since it came
+    // back under the same GUID.
+    map.hyperspawn.named.retain(|w| w.g != g);
+    let respawn = named_respawn(base, h);
+    if h.named_crowd == 0 || respawn >= base {
+        return (base, corpse);
+    }
+    if about(map, home, h.named_yards) < h.named_crowd as usize {
+        let died = map.now;
+        map.hyperspawn.named.push(Waiting { g, died, base });
+        return (base, corpse);
+    }
+    map.hyperspawn.hastened.insert(g);
+    let wait = Duration::from_secs(h.loot_wait_secs);
+    (respawn, corpse.min(respawn.max(wait)))
+}
+
+/// The named dead waiting on their normal respawn, looked at once a second
+/// (`ai::update_dead` calls this each update: with none waiting, a check of
+/// an empty list): one with a crowd about its home now comes back
+/// `named_secs` after its death, at once if that is past. Its corpse then
+/// lies as one hastened at its death would ([`named_died`]); but one whose
+/// time that way is past already lies on, its own time out: ended now, the
+/// respawn would take its place, and whatever is left on it.
+pub fn named_waiting(map: &mut Map) {
+    use crate::game::map::creature::Life;
+    if map.hyperspawn.named.is_empty() {
+        return;
+    }
+    let now = map.now;
+    if map.hyperspawn.named_look.is_some_and(|at| now < at) {
+        return;
+    }
+    map.hyperspawn.named_look = Some(now + NAMED_LOOK);
+    let mut list = std::mem::take(&mut map.hyperspawn.named);
+    let cfg = map.cfg.clone();
+    let h = &cfg.hyperspawn;
+    // Turned off since they died: they keep their time.
+    if !on(map) || h.named_crowd == 0 {
+        return;
+    }
+    let wait = Duration::from_secs(h.loot_wait_secs);
+    list.retain(|w| {
+        let Some(c) = map.creature(w.g) else {
+            return false;
+        };
+        let Life::Dead {
+            corpse_until,
+            respawn_at,
+        } = c.life
+        else {
+            return false;
+        };
+        // Back, or a corpse whose spawn has come back beside it.
+        if c.spawn_guid.is_none() || respawn_at <= now {
+            return false;
+        }
+        if about(map, c.home, h.named_yards) < h.named_crowd as usize {
+            return true;
+        }
+        let soon = (w.died + named_respawn(w.base, h)).max(now);
+        if soon < respawn_at {
+            let cut = soon.max(w.died + wait);
+            let corpse_until = if cut > now {
+                corpse_until.min(cut)
+            } else {
+                corpse_until
+            };
+            if let Some(c) = map.creature_mut(w.g) {
+                c.life = Life::Dead {
+                    corpse_until,
+                    respawn_at: soon,
+                };
+            }
+            map.hyperspawn.hastened.insert(w.g);
+        }
+        // Brought forward, it waits for nothing more.
+        false
+    });
+    map.hyperspawn.named = list;
 }
 
 /// Whether a creature whose respawn is due comes back now: one hyperspawn
@@ -516,6 +665,44 @@ pub fn reading(map: &mut Map, at: Vector3d) -> (PocketKey, Reading, Reading) {
     )
 }
 
+/// The named rule's numbers at a named creature's home, for `.hyperspawn`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NamedReading {
+    pub entry: u32,
+    /// Yards from where the reading was asked to its home.
+    pub off: f32,
+    /// Living players within `named_yards` of its home ([`about`]).
+    pub about: usize,
+    /// Whether its death now would be hastened: a crowd about it, in one
+    /// of hyperspawn's areas, the rule on.
+    pub hastens: bool,
+}
+
+/// The named creature whose home is nearest `at`, as the named rule has it
+/// now.
+pub fn named_reading(map: &mut Map, at: Vector3d) -> Option<NamedReading> {
+    use crate::game::map::combat::dist;
+    let cfg = map.cfg.clone();
+    let h = &cfg.hyperspawn;
+    let (spawn, entry, home) = census(map, h.pocket_yards)
+        .named_homes
+        .iter()
+        .copied()
+        .min_by(|a, b| dist(a.2, at).total_cmp(&dist(b.2, at)))?;
+    let known = crate::game::map::scripts::creature_of_spawn(map, spawn)
+        .and_then(|g| map.creature(g))
+        .and_then(|c| c.zone_area);
+    let inside = h.named_also.contains(&entry)
+        || area_of(map, Kind::Creature, spawn, home, known).is_some_and(|a| h.areas.contains(&a));
+    let about = about(map, home, h.named_yards);
+    Some(NamedReading {
+        entry,
+        off: dist(home, at),
+        about,
+        hastens: on(map) && inside && h.named_crowd > 0 && about >= h.named_crowd as usize,
+    })
+}
+
 /// `.hyperspawn`: the pocket where `g` stands.
 pub fn report(map: &mut Map, g: Guid) -> Option<String> {
     let at = map.players.get(&g)?.position();
@@ -539,10 +726,31 @@ pub fn report(map: &mut Map, g: Guid) -> Option<String> {
     };
     let (key, c, o) = reading(map, at);
     let five = |r: &Reading| hastened(Duration::from_secs(300), r.factor, h).as_secs_f32();
+    let named = named_reading(map, at).map_or_else(String::new, |n| {
+        let who = map
+            .realm
+            .data
+            .creature_template(n.entry)
+            .map_or("?", |t| t.name.as_str());
+        format!(
+            " Nearest named: {who} ({}), its home {:.0} yards off, {} living players within \
+             {:.0} yards of it ({} hasten it): {}.",
+            n.entry,
+            n.off,
+            n.about,
+            h.named_yards,
+            h.named_crowd,
+            if n.hastens {
+                format!("back {:.0} s after its death", h.named_secs)
+            } else {
+                "its normal respawn".to_owned()
+            },
+        )
+    });
     Some(format!(
         "Area {area} ({name}): {state}. Pocket ({}, {}) of {:.0} yards: creatures {} spawns, \
          {:.1} kills a minute ({:.2} a spawn), {:.2} players a spawn about, factor {:.1}, \
-         a 5-minute respawn in {:.1} s; quest objects {} spawns, {:.1} uses a minute, factor {:.1}{}.",
+         a 5-minute respawn in {:.1} s; quest objects {} spawns, {:.1} uses a minute, factor {:.1}{}.{named}",
         key.0,
         key.1,
         h.pocket_yards,
