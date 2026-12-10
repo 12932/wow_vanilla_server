@@ -9,8 +9,18 @@ question and decision in full; this page is the index.
 Your goal: the bots follow RestedXP's 1-6 guide in all six starting areas (`--route restedxp`), party up at a
 named target, the swing bug and the idle stall fixed; then, from the afternoon, faster turnaround (an offline leg
 walker, a run that starts at a guide line, a structured trace, the server's update cost). All of it is merged to
-master and pushed as it lands (peon 0.1.61 to 0.1.76, wvs 0.1.154 to 0.1.157 so far). You were away from the
+master and pushed as it lands (peon 0.1.61 to 0.1.81, wvs 0.1.154 to 0.1.158 so far). You were away from the
 afternoon; every call below was made without you. Say which to change. This section is added to as work lands.
+
+**Your newer goal (midday): level 1 to about 23 for every race and class**, quest behaviour and speedrun tactics
+on the way, speed iterated on, wvs added to as needed, up to 24 agents. My reading of it: the bots go on from the
+1-6 guides through RestedXP's free guides to where they end, about level 21 for the Alliance and 22 for the Horde
+(six chains of guides: human, dwarf and gnome, night elf, orc and troll, tauren, undead; 40 race and class
+combinations; the era route, not the hardcore or season variants). Level 23 itself is past the free guides: the
+last level or two would be grinding or a route of my own, a call I have not made yet. Twelve read-only agents are
+taking stock first (one sheet a chain, the guide language's unread forms, the server's travel, quest mechanics
+and supply for forty bots past the starting areas, the bots' architecture and class kits); the staged plan and
+each call in it will be listed here.
 
 **The server (wvs)**
 - **A creature's spell made for every level lands by its caster's level, by vmangos's rule** (decision 112, wvs
@@ -54,19 +64,59 @@ afternoon; every call below was made without you. Say which to change. This sect
   route is finished are counted apart.
 - **The quester** (0.1.76): a bot following a guide sells with full bags only at a vendor within 40 yd, or within
   200 yd and nearer than what it hunts; with none near it throws away the least valuable thing it would sell
-  (this is behind a regression being fixed: a turn-in refused for full bags asked again every tick). A spawn a
+  (this was behind a regression, fixed in 0.1.77: see the next call). A spawn a
   bot got nowhere to is left out for its worker's bots for half an hour. Bots spread over a pool of quest objects,
   and one that answers no use is left by all, twice as long each time. A bot goes up to an NPC that walks.
+- **Full bags at an NPC** (0.1.77): a turn-in or accept the server refuses for full bags makes room even with a
+  slot free (a stack thrown away a refusal, or the sale when a trip is due); after such a refusal a bot says
+  nothing to an NPC for 6 s, 60 s with nothing to throw away (it asked again every 3 s: 1,562 refusals in one
+  Coldridge run). A vendor trip given up doubles the wait before the next, up to eight times (default-mode bots
+  walked 800 yd from Mulgore's ravine for water every 300 s; that habit itself is unchanged). A trainer's buy
+  waits for the server's answer, 20 s at most, and the follower's 10 s for a named spell runs from the answer.
+- **Quest objects** (0.1.78): a bot is at an object, to use it, only within the server's reach in three
+  dimensions (6 yd, `loot::open`); a pool's box one bot gives up reaching is left by its worker's bots, 15 s
+  doubling to 600 s.
+- **What a bot hunts on a guide's step** (0.1.81). A step's round (the ring of its quest's Complete step) orders
+  what a bot pulls and is no wall: quarry within 60 yd of the round first, then to 120 yd, then anything in
+  sight with none nearer, unless one is due back at the round within 30 s; the target in hand is kept. (A first
+  version with a 120 yd wall made Northshire's wolf step half again slower and was not merged.) Grinding takes
+  only a creature alone, no more than one level over the bot, with the bot at 80% health or more; a
+  one-of-a-kind creature is never filler and nothing within 25 yd of its spawn is ground on. Quarry too dear for
+  240 s puts its quest off a level and the bot grinds. A creature a rule spares is never attacked by choice; one
+  it avoids is taken last and never chained (pulls onto Deathknell's Mangy Duskbats and Scarlet Initiates on a
+  step that avoids them: 34 and 9 before, 0 after). A dead bot leaves its band. Left out on purpose: the
+  deathskips of Durotar and Shadowglen, one Coldridge defect, and the guard's choice, which knows no spared kind.
+- **A run can start at a guide's line** (0.1.80): `peon run lines` walks forty bots to chosen lines and keeps each
+  as a checkpoint; `--from-line N` starts there, `--stop-at-line N` ends there. My calls: a bot is stopped at a
+  line only alive and out of combat (asked again every 2 s); a checkpoint carries a hash of each class's steps
+  before its line and is refused when they changed, unless `--stale`; bots that never came to the line sit the
+  run out; a class with no step at N stops at its next. Such a run is the harder case, every bot at the step at
+  once (Deathknell's boxes: 5 of 40 done in 1800 s from the line, 25 of 40 in a run from the start), and says so.
+- **The bots' own speed** (0.1.79): the allocator is mimalloc; a failed search for a way is remembered instead of
+  made again each tick; a tick is "late" when begun a whole period after it was due (the status line counts
+  them). Nothing runs more or less often than before. At 50x it is the server that gives out first (8 updates a
+  second, 93% late), which is what the four agents on the map's update are for.
 - **What "passes" means** (my bars, for 40 bots over 10800 game seconds on the written route): 90% of each class
   finishes; no step fails for more than 5% of a class, a deathskip that walks apart; deaths no more than 1.25
   times the zone's default-mode baseline (Deathknell: one a bot, its baseline of 330 being a defect); the level
   reached not under the baseline's. With 4 to 10 bots a class, one bot is over the 5%.
-- **Where the zones stand** (latest runs): Coldridge and Camp Narache finish 40 of 40 with 1 and 3 deaths and
-  fail only on one or a few bots' steps; Durotar finishes 40 of 40 but two Razor Hill quests are not taken (bots
-  judged arrived 6 yd under their givers); Shadowglen 35 of 40 (bots go under Aldrassil's ramp); Deathknell 14 of
-  40 with 4 deaths (the Equipment Boxes and the pace: warlocks end at level 4.4). Northshire passed before.
-- **How runs are made** changed in the afternoon: two run slots of 4 server and 4 bot cores (a run uses about
-  4 cores in all; they were 6 and 6), a third kept for performance measurements.
+- **Where the zones stand** (latest runs): **Coldridge passes every bar** (0.1.77: 40 of 40, 4 deaths against a
+  bar of 21, level 6.07 against 5.62, only the deathskip walked). Camp Narache finishes 40 of 40 with 3 deaths
+  and fails the 5% bar on one warrior caught in the ravine; Durotar finishes 40 of 40 but two Razor Hill quests
+  are not taken (bots judged arrived 6 yd under their givers); Shadowglen 35 of 40 (bots go under Aldrassil's
+  ramp); Deathknell 14 to 20 of 40 with 4 to 14 deaths (the Equipment Boxes and the pace: warlocks end at level
+  4.4 to 5.4). Northshire passed before. A navigation agent has the three movement defects.
+- **Deathknell's Equipment Boxes are a navmesh defect**, not the server's or the bots': the bake cuts five
+  buildings off from the street at their doorsteps (seams of 1.5 yd or less; one house has no floor at all), so
+  six of the pool's 21 boxes are never reached. With those six moved to the street in a scratch database (an
+  experiment, not merged) the step was done by 40 of 40 in a median 315 s (30 of 40 in 2613 s without). An
+  agent is finding why the bake leaves the seams and rebaking into a directory of its own. **I will not switch
+  the server or the bots to a new bake before checking it against the old one** (the switch bumps the pinned
+  rustigator revision in both repos). Even with every box the 90% bar is not met there (rogues 4 of 8): the
+  route's pace, not one step.
+- **How runs are made** changed in the afternoon: two run slots of 3 server and 3 bot cores (a run uses about
+  4 cores in all; they were 6 and 6), a third of 4 and 4 kept for performance measurements, builds and tests on
+  12 cores. With 19 agents the machine's load stood near 48 and one run's server was starved; hence the cut.
 
 ## Starting-zone deaths, overnight (2026-12-07): calls for you
 Your goal: drive the starting zones' deaths down, Northshire first, then the time to level 6. Work is on peon
