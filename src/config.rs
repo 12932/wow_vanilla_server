@@ -1138,6 +1138,15 @@ settings! {
         /// name `.record on <name>` gives. A Windows path as `[world]
         /// data_dir`'s: in single quotes, or with forward slashes.
         dir: PathBuf = PathBuf::from("record"), Any, Live, "";
+        /// A file for what the server refuses a player without a word, a
+        /// line of JSON each with why: a hello, a quest taken or turned
+        /// in, a vendor's or a trainer's list asked of an NPC the player
+        /// may not deal with now (out of reach and by how much, dead,
+        /// fighting, hostile), a quest object used out of reach. The
+        /// client is told nothing; a load test's triage reads this
+        /// (`peon run triage`). None, with no name. Nothing to do with
+        /// the fight record's maps: every map's, from the server's start.
+        refusals: PathBuf = PathBuf::new(), Any, Restart, "";
     }
 }
 

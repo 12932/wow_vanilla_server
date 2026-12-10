@@ -670,6 +670,7 @@ pub fn hello(map: &mut Map, player: Guid, giver: Guid) {
         return;
     }
     if !near_giver(map, player, giver) {
+        crate::game::refusals::giver(map, player, giver, "hello");
         return;
     }
     crate::game::map::creature_motion::talk_pause(map, giver);
@@ -892,6 +893,9 @@ fn accept_with(map: &mut Map, player: Guid, giver: Guid, quest: u32, script: boo
     let shared = guid::is_player(giver)
         && crate::game::map::questshare::shared_by(map, player, giver, quest);
     if !from_item && !shared && (!starts.contains(&quest) || !near_giver(map, player, giver)) {
+        if starts.contains(&quest) {
+            crate::game::refusals::giver(map, player, giver, "accept");
+        }
         return;
     }
     // A shared quest: still near its sharer, and the sharer's time left.
@@ -1511,6 +1515,7 @@ pub fn complete_quest(map: &mut Map, player: Guid, giver: Guid, quest: u32) {
         return;
     };
     if !ends_here(map, player, giver, quest) {
+        crate::game::refusals::giver(map, player, giver, "turn_in");
         return;
     }
     let Some(done) = turn_in(map, player, giver, q) else {
@@ -1571,6 +1576,7 @@ pub fn offer_reward(map: &mut Map, player: Guid, giver: Guid, quest: u32) {
         return;
     };
     if !ends_here(map, player, giver, quest) {
+        crate::game::refusals::giver(map, player, giver, "turn_in");
         return;
     }
     if turn_in(map, player, giver, q) != Some(true) {
@@ -1636,6 +1642,7 @@ pub fn choose_reward(map: &mut Map, player: Guid, giver: Guid, quest: u32, choic
         return;
     };
     if !ends_here(map, player, giver, quest) {
+        crate::game::refusals::giver(map, player, giver, "turn_in");
         return;
     }
     if turn_in(map, player, giver, &q) != Some(true) {
