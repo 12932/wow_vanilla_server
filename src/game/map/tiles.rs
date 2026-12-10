@@ -10,7 +10,9 @@
 //! one has been near for `[world] tile_unload_secs` are let go, and read
 //! again if they are needed. Until a tile is in, a
 //! query over it answers as a map without one would (`nav.rs`,
-//! `terrain.rs`). The tests read tiles at once, as they are asked for
+//! `terrain.rs`); a player's zone and area asked then are asked again as
+//! it comes in, and a bind made there is told then ([`landed`]). The tests
+//! read tiles at once, as they are asked for
 //! (`RealmConfig::tiles_in_background`).
 
 use std::sync::{Arc, OnceLock};
@@ -20,6 +22,7 @@ use parking_lot::Mutex;
 use smallvec::SmallVec;
 use tokio::sync::mpsc;
 
+use wow_world_messages::Guid;
 use wow_world_messages::vanilla::Vector3d;
 
 use crate::game::map::Map;
@@ -75,6 +78,30 @@ pub fn read(job: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// A test's hold on the readers ([`hold_readers`]): let go as it is dropped.
+#[cfg(test)]
+pub struct Held {
+    /// What each reader waits on: gone, it goes on.
+    _busy: Vec<std::sync::mpsc::Sender<()>>,
+}
+
+/// Every reader kept busy until what this gives is dropped: a tile asked
+/// for meanwhile stays being read, for a test of what happens then. The
+/// readers are the process's, and a test under nextest has its own.
+#[cfg(test)]
+pub fn hold_readers() -> Held {
+    let _busy = (0..READERS)
+        .map(|_| {
+            let (tx, rx) = std::sync::mpsc::channel::<()>();
+            read(move || {
+                let _ = rx.recv();
+            });
+            tx
+        })
+        .collect();
+    Held { _busy }
+}
+
 /// [`read`] `job` for the tile `key`, and send `tx` the key and what it
 /// read. A read that panics sends `missing`: the map takes the tile as not
 /// to be had, where it would wait on it, loading, until the map restarted.
@@ -127,11 +154,15 @@ pub fn tiles_around(x: f32, y: f32, r: f32) -> SmallVec<[(i32, i32); 4]> {
 /// of idle ones.
 pub fn update(map: &mut Map) {
     let now = map.now;
+    let mut came = 0;
     if let Some(nav) = map.nav.as_mut() {
-        nav.receive(now);
+        came += nav.receive(now);
     }
     if let Some(terrain) = map.terrain.as_mut() {
-        terrain.receive(now);
+        came += terrain.receive(now);
+    }
+    if came > 0 {
+        landed(map);
     }
     let idle = map.cfg.tile_unload;
     if idle.is_zero() {
@@ -159,6 +190,43 @@ pub fn update(map: &mut Map) {
                 nav.0,
                 terrain.0
             );
+        }
+    }
+}
+
+/// Whether a tile under `at` is being read: its zone and area, asked now,
+/// are none, or the terrain's where the navmesh's tile is the one being
+/// read. Asked after them, which ask for the tiles.
+pub fn loading_at(map: &Map, at: Vector3d) -> bool {
+    map.nav.as_ref().is_some_and(|n| n.loading(at.x, at.y))
+        || map.terrain.as_ref().is_some_and(|t| t.loading(at.x, at.y))
+}
+
+/// Tiles came in: what was asked of a place while its tile was being read
+/// is asked again. The first to arrive where no one has been (a login, a
+/// teleport's end) had no zone or area there, and kept those they came
+/// with until they next crossed a cell: no area explored, the channels,
+/// the rest and the graveyards of the place they had left, and a bind to
+/// its area (peon's travel drill: one or two of forty). A bind made
+/// meanwhile is told now ([`crate::game::map::npc::bind_home`]).
+fn landed(map: &mut Map) {
+    let waiting: Vec<(Guid, bool, bool)> = map
+        .players
+        .values()
+        .filter(|p| p.misc.zone_waits || p.misc.bind_waits.is_some())
+        .map(|p| {
+            // One whose client hasn't loaded the map yet is placed as it
+            // does (`movement::worldport_ack`).
+            let zone = p.misc.zone_waits && !p.awaiting_worldport;
+            (p.guid, zone, p.misc.bind_waits.is_some())
+        })
+        .collect();
+    for (g, zone, bind) in waiting {
+        if zone {
+            crate::game::map::world::update_zone(map, g);
+        }
+        if bind {
+            crate::game::map::npc::bind_waited(map, g, false);
         }
     }
 }

@@ -603,6 +603,14 @@ impl Terrain {
         self.tile(x, y)?.area_bit(x, y)
     }
 
+    /// Whether the tile under `(x, y)` is being read: asked for, and not
+    /// in yet. What is asked there meanwhile is answered as without it.
+    pub fn loading(&self, x: f32, y: f32) -> bool {
+        Self::key(x, y)
+            .and_then(|key| self.tiles.get(&key))
+            .is_some_and(|s| s.tile.is_none())
+    }
+
     /// Tiles read (or that didn't decode).
     pub fn tiles_read(&self) -> usize {
         self.tiles.values().filter(|s| s.tile.is_some()).count()

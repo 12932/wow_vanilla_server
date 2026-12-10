@@ -747,6 +747,17 @@ impl Nav {
         self.tiles.get(&t).is_some_and(|t| t.state == State::In)
     }
 
+    /// Whether the tile under `(x, y)` is being read: asked for, and not
+    /// in yet. What is asked there meanwhile is answered as without it.
+    pub fn loading(&self, x: f32, y: f32) -> bool {
+        x.is_finite()
+            && y.is_finite()
+            && self
+                .tiles
+                .get(&tile_of(x, y))
+                .is_some_and(|t| t.state == State::Loading)
+    }
+
     /// Tiles in now.
     pub fn tiles_in(&self) -> usize {
         self.tiles.values().filter(|t| t.state == State::In).count()
