@@ -357,6 +357,8 @@ mod tests_p12c_root;
 #[cfg(test)]
 mod tests_p12c_speed;
 #[cfg(test)]
+mod tests_drop_fall;
+#[cfg(test)]
 mod tests_p12d_group_loot;
 #[cfg(test)]
 mod tests_p12e_casts;
