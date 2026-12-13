@@ -754,10 +754,12 @@ pub fn use_object(map: &mut Map, player: Guid, object: Guid) {
     if !crate::game::map::objects::prepare_use(map, player, object) {
         return;
     }
-    // A locked chest opens by its spell, not by a hand; one a script
-    // unlocked opens by hand, one it locked doesn't (mangos's `CanUseNow`
-    // of `GO_FLAG_LOCKED`, Thistle Tea's "runtime unlock and relock
-    // control key checks").
+    // A locked chest opens by its spell, not by a hand, a GM's neither
+    // (the user's call, 2026-12-13: a drill's bots, every one a GM account,
+    // looted Moonpetal Lilies at a click a player opens in a five-second
+    // Opening); one a script unlocked opens by hand, one it locked doesn't
+    // (mangos's `CanUseNow` of `GO_FLAG_LOCKED`, Thistle Tea's "runtime
+    // unlock and relock control key checks").
     let gm = map.players.get(&player).is_some_and(|p| p.gm);
     let script_lock = map.objects.lock_overrides.get(&object).copied();
     let locked_chest = map.gameobject(object).is_some_and(|o| {
@@ -770,7 +772,7 @@ pub fn use_object(map: &mut Map, player: Guid, object: Guid) {
                     .is_some_and(|t| t.data[0] != 0)
             })
     });
-    if locked_chest && !gm {
+    if locked_chest {
         return;
     }
     // A locked door or button opens by hand only with its key carried.

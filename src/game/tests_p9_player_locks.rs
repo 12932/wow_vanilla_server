@@ -844,3 +844,37 @@ async fn a_looter_gone_lets_go_of_the_chest_and_its_loot_stays() {
     })
     .await;
 }
+
+/// A locked chest opens to no hand, a GM's neither, GM mode on or off: a
+/// drill's bots, every one a GM account, looted Moonpetal Lilies at a click
+/// that a player opens in a five-second Opening. Its opening's cast opens it.
+#[tokio::test]
+async fn a_locked_chest_opens_to_no_gms_hand_only_to_its_opening() {
+    let realm = harness::realm_with(data());
+    let (mut a, g, map) = setup(&realm, "LOCKGM", "Lockgm").await;
+    assert!(on(&map, move |m| m.players[&g].gm).await, "a GM account");
+    let handled = async |a: &mut Client| {
+        a.send(CMSG_QUESTGIVER_STATUS_QUERY { guid: guid::unit(1, 1) }).await;
+        a.wait_for("SMSG_QUESTGIVER_STATUS", |m| {
+            matches!(m, ServerOpcodeMessage::SMSG_QUESTGIVER_STATUS(_)).then_some(())
+        })
+        .await;
+    };
+    let looted = |a: &mut Client| {
+        a.captured().iter().any(|f| u16::from_le_bytes([f[2], f[3]]) == SMSG_LOOT_RESPONSE)
+    };
+    for mode in ["off", "on"] {
+        a.say(&format!(".gm {mode}")).await;
+        a.system_message(&format!("GM mode {mode}")).await;
+        a.clear();
+        a.send(CMSG_GAMEOBJ_USE { guid: chest() }).await;
+        handled(&mut a).await;
+        assert!(!looted(&mut a), "GM mode {mode}: no loot window by hand");
+    }
+    on(&map, move |m| {
+        cast(m, g, SLOW_OPEN, object(chest()), None);
+        hurry(m, g);
+    })
+    .await;
+    a.wait_frame("SMSG_LOOT_RESPONSE", SMSG_LOOT_RESPONSE, |_| true).await;
+}
