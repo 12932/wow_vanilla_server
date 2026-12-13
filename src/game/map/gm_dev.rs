@@ -1223,10 +1223,15 @@ fn gear_pool_of(
         .iter()
         .flat_map(|t| data.items_of_type(*t))
         .filter(|t| match pick {
+            // Of their level by [`gear_level`]: an item that asks for no
+            // level is of its item level's, not of every level (a level 5
+            // drill's bots wore Zul'Gurub's belts, item level 70 and no
+            // level asked).
             Pick::Random { quality } => {
+                let at = gear_level(t);
                 quality.map_or((UNCOMMON..=RARE).contains(&t.quality), |q| t.quality == q)
-                    && t.required_level <= level
-                    && t.required_level + 10 >= level
+                    && at <= level
+                    && at + 10 >= level
                     && !unreal(&t.name)
             }
             Pick::Raid { .. } => {

@@ -105,3 +105,29 @@ async fn gear_of_a_quality_wears_only_it_where_a_slot_has_it() {
     c.say(".gear purple").await;
     c.system_message("Usage: .gear [green|blue|raid").await;
 }
+
+/// An item that asks for no level is of its item level's: a fresh
+/// character's `.gear green` never puts on a raid's ring that asks for no
+/// level (item level 70, as Zul'Gurub's belts are), only the ring of its
+/// own level.
+#[tokio::test]
+async fn gear_that_asks_for_no_level_is_of_its_item_level() {
+    const RAIDS_RING: u32 = 3404;
+    let mut d = data();
+    d.items.insert(
+        RAIDS_RING,
+        ItemTemplate {
+            required_level: 0,
+            item_level: 70,
+            ..item(RAIDS_RING, "Band of the Raid", 11, 0, 2)
+        },
+    );
+    let realm = harness::realm_with(d);
+    let (mut c, g, map) = entered(&realm).await;
+    for _ in 0..8 {
+        c.say(".gear green").await;
+        c.system_message("Equipped").await;
+        let (rings, _) = worn(&map, g).await;
+        assert_eq!(rings, [GREEN_RING, GREEN_RING], "no item level 70 at level 1");
+    }
+}
