@@ -171,6 +171,24 @@ Your answers:
   instance and battleground navmeshes (on the board).
 - **Out since**: zone agents for 11-13 Loch Modan (human, from Elwynn's end, 40/40) and
   10-12 Durotar (from Durotar's end, 36/40).
+- **peon 0.1.160 (`zone/mulgore`)**: a new rule kind, `Rule::Via`: a step's walk goes by given points first. 6-12
+  Mulgore's Taurajo road is kept 40 yd off level-14+ spawns: 4-6 → 16 of 40 through, Stormsnout deaths 321-450 →
+  25-87. Hunters still 0 of 10.
+- **peon 0.1.161 (`zone/lochmodan-dg`)**: a grind's ground is within 1000 yd of the bot (28 of 35 had walked to
+  Elwynn's Defias through Searing Gorge); a hearth done in passing is used before an errand; `Rule::Abandon`. 12-14
+  Loch Modan (Dwarf/Gnome): every class but paladins (4/5) whole; deaths 624-732 → 243-257 (budget 80).
+- **peon 0.1.162 (`fix/survival`)**: a death's trace tells its fight; nothing new pulled under 60% health; every
+  class answers a foe on it from 30 yd; walks go round packs dearer than one creature a level over. 6-11 Tirisfal
+  deaths -15% with finishers held; 1-6 gate clean. What's left (80%): being set on, foes joining mid-fight, adds.
+- **peon 0.1.163 (`zone/teldrassil`)**: 6-11 Teldrassil **40 of 40**, deaths about 205 (budget 200). The harpy
+  belts and Sathrah are left out, so bots reach 14-16 Darkshore at level 10, not 11.
+- **peon 0.1.164 (`nav/ways2`)**: the Deeprun Tram: a guide's ground takes in the maps its crossings reach, and an
+  NPC on another map gets the way across first (Loch Modan Hunter's tram quests 0 → 5 of 5). The dwarf hunters'
+  Wetlands deathskip still fails (0-1 of 5 fall); a `Rule::Via` up the guide's climb is being tried.
+- **peon 0.1.165 (`zone/silverpine`)**: an escort's step is held while its bot waits in line (Erland 19-24 → 1-3
+  failed); `Reckless` fits turn-ins. 12-14 Silverpine 39 and 37 of 40, deaths 618-687 → 471-500 (budget 80).
+- **Out since**: zone agents for 14-16 Darkshore (from Teldrassil's end), 12-17 The Barrens (from Silverpine's
+  end; Durotar's and Mulgore's to follow) and 13-15 Westfall (from Loch Modan D/G's end).
 
 ## The written routes of every starting area, unattended (2026-12-10): calls for you
 Your goal: the bots follow RestedXP's 1-6 guide in all six starting areas (`--route restedxp`), party up at a
