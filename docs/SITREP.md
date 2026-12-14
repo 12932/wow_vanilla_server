@@ -131,6 +131,32 @@ Your answers:
   30 s (`raid.revive_after`), which skips the spirit healer, the died-again rule and the guides' deathskips: 6-11
   Elwynn got 17/40 through with 7,208 deaths. Runs without it (my 1-6 baselines above, the regress gates) are
   not comparable with later runs; the bar is judged with `--life` only.
+- **Decision: the deaths budget past 1-6 is one death a bot per level of the guide's span** (6-11: 200 for 40),
+  deaths by the guide's word not counted. Triage's own bar is 1-6's. No guide meets it yet (6-11 Tirisfal 1,100,
+  6-12 Mulgore 1,719), so a `survival` track now works on deaths' general causes.
+- **peon 0.1.149 (`zone/mulgore`)**: an item made at a spell focus is used from 8 yd (the Bael'dun forge was given
+  up 6.4 yd off); a step's vendor is the nearest named one that sells the item; the reach clock pauses while
+  fighting or dead; Morin met on his road. 6-12 Mulgore 1 → 3 of 40: not near the bar; the agent is on deaths.
+- **peon 0.1.150 (`nav/ways`)**: the Westfall deathskip off the Dun Morogh cliff is taken (0 → 34 of 40); a short
+  way out of a small box is asked again by a plan (Ironforge to Menethil); `guide ways` and the follower walk a
+  passing step's crossing. The sunken ships of 982 are not fixed (kept on `nav/ways-wreck`).
+- **peon 0.1.151 (`zone/tirisfal`)**: 6-11 Tirisfal 36 of 40 (master 28-36); rogues 5-6 of 8 short of the bar.
+  No grinding on ground all grey to the bot; rogues size pulls at 1.4.
+- **peon 0.1.152 (`fix/holdback`)**: hold-back and detour spots are found on the navmesh by a way, not 20 yd
+  across at the bot's height (inside a mine's rock). "No way" events 15,355 → 2,629 at Fargodeep.
+- **peon 0.1.153 (`nav/floors`)**: the Wizard's Sanctum's portals are walked (Jennea 0 → 40 of 40); building
+  liquid with no game liquid under it is dry (Faranell, Zinge 0 → 40 of 40). wvs may drown players there: open.
+- **The navmesh switched**: rustigator 4971621 (`fix/caves` + `fix/floors`, pinned in peon 0.1.154 and wvs
+  0.1.181). Creatures cut off: Azeroth 895 → 672, Kalimdor 1,418 → 1,363; of 6,200 paths, 1 lost (0.5 yd up).
+  `data/nav` swapped at 15:10 with every run slot held; the old bake is at `data/nav-c089a3d` until the new one has
+  run a while.
+- **peon 0.1.155 (`zone/lochmodan-hunter`)**: 11-13 Loch Modan (Hunter), deaths 144 → 53-63, but no hunter
+  reaches the Darkshore boat (the Wetlands deathskip is skipped in Dun Morogh's hunter rules, so there's no
+  Menethil flight path): `ways` has it.
+- **peon 0.1.156 (`zone/elwynn-dg`)**: 11-12 Elwynn (Dwarf/Gnome), 35 of 35 through, deaths 475 → 130 (budget 40).
+  The Redridge leg is left out (515 deaths to level-15 creatures), so 19-20 Redridge will walk there.
+- **Out**: zone agents for 12-14 Silverpine and 12-14 Loch Modan (Dwarf/Gnome), from the played end-states; the
+  `survival` track.
 
 ## The written routes of every starting area, unattended (2026-12-10): calls for you
 Your goal: the bots follow RestedXP's 1-6 guide in all six starting areas (`--route restedxp`), party up at a
