@@ -133,7 +133,7 @@ Connections: queues, timeouts and limits.
 |---|---|---|---|---|---|
 | `outbound_channel_bytes` | Bytes a client's outbound queue may hold; a client that falls further behind is disconnected, not sent a partial world. | `4194304` | 65536 to 1073741824, clamped | restart |  |
 | `handshake_timeout_secs` | Seconds every read of the login and the world handshake must arrive within. | `10` | 1 to 600, clamped | restart |  |
-| `client_idle_timeout_secs` | Seconds a client may send nothing before it is disconnected. Clients ping every 30. | `120` | 10 to 3600, clamped | restart |  |
+| `client_idle_timeout_secs` | Seconds a client may send nothing before it is disconnected. Clients ping every 30. Counted on the world's clock: the most is the default's two minutes of real time at the clock's most speed. | `120` | 10 to 12000, clamped | restart |  |
 | `max_pending_connections` | Connections still in the login or the world handshake, at most. | `1024` | 1 to 1000000, clamped | restart |  |
 | `max_packets_per_sec` | Packets a client may send a second, sustained (three seconds' worth at once); a client that floods is disconnected. | `100` | 10 to 100000, clamped | restart |  |
 | `max_queries_per_sec` | Read-only queries (names, creatures, objects, items, quests, texts, times) a client may send a second, sustained (three seconds' worth at once), apart from the packets: a client walking into a crowd asks after everyone in it at once. One that floods them is disconnected. | `1000` | 10 to 1000000, clamped | restart |  |

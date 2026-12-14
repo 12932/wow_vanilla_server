@@ -30,8 +30,9 @@ outbound_channel_bytes = 4194304
 handshake_timeout_secs = 10
 
 # Seconds a client may send nothing before it is disconnected.
-# Clients ping every 30.
-# Default 120. Range 10 to 3600, clamped. Needs a restart.
+# Clients ping every 30. Counted on the world's clock: the most is
+# the default's two minutes of real time at the clock's most speed.
+# Default 120. Range 10 to 12000, clamped. Needs a restart.
 client_idle_timeout_secs = 120
 
 # Connections still in the login or the world handshake, at most.

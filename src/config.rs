@@ -170,8 +170,9 @@ settings! {
         /// arrive within.
         handshake_timeout_secs: u64 = 10, Clamp(1.0, 600.0), Restart, "";
         /// Seconds a client may send nothing before it is disconnected.
-        /// Clients ping every 30.
-        client_idle_timeout_secs: u64 = 120, Clamp(10.0, 3600.0), Restart, "";
+        /// Clients ping every 30. Counted on the world's clock: the most is
+        /// the default's two minutes of real time at the clock's most speed.
+        client_idle_timeout_secs: u64 = 120, Clamp(10.0, 12000.0), Restart, "";
         /// Connections still in the login or the world handshake, at most.
         max_pending_connections: usize = 1024, Clamp(1.0, 1_000_000.0), Restart, "";
         /// Packets a client may send a second, sustained (three seconds'
