@@ -2892,4 +2892,20 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
        `a_player_has_none_of_the_cold_commands`; `quest` and `bind` are among the commands the chaos tests
        say (`tests_robust::GM_COMMANDS`).
 
+132. **The world's clock goes up to 100 times real time** (2026-12-14; `perf/speed100`).
+     - `clock::MOST_SPEED` is 100 (it was 50): `WVS_SPEED` takes 1 to 100. `[network] client_idle_timeout_secs`
+       is clamped to 12000 (it was 3600): the idle wait is counted on the world's clock, and 12000 is the
+       default's two minutes of real time at 100x (3600 was 36 s there). The default (120) is unchanged, and a
+       server at 1x is as it was.
+     - Measured, 40 bots following Northshire's 1-6 guide, one server core and three peon cores: at 100 the
+       continent keeps 18-20 updates a game second, its median 26-31 ms of the game's (a quarter of a real
+       millisecond), 10-19% of them over 50 ms (0.3% at 50); the server fills its core (0.8 of it at 50). The
+       bots fell short of 50's results there (experience an hour 6-8% less, median time through the guide 12%
+       more; past the first guide, deaths 812 against 434): peon was short of cores. So 100 is allowed, not
+       the standard: a run at 100 needs a slot with the cores for it.
+     - The ticker is left as it is (`UPDATE_INTERVAL`'s half a real millisecond at 100, tokio's interval): it
+       kept 18-20 of its 20 updates a game second at 100, on a core already full.
+     - Tests: `clock::tests::a_speed_is_a_number_of_one_to_the_most`; `config.example.toml` and
+       `docs/CONFIG.md` say the new range (`config::tests::the_reference_matches_the_code`).
+
 ## Left for later, and why

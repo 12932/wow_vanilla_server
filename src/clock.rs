@@ -19,9 +19,11 @@ use std::time::{Duration, Instant, SystemTime};
 /// look at the clock: a number, 1 or more.
 pub const SPEED_VAR: &str = "WVS_SPEED";
 
-/// The most the world is sped up: past this, an update's work no longer
-/// fits its share of a real second.
-pub const MOST_SPEED: f64 = 50.0;
+/// The most the world is sped up. At 100 an update is due every half a real
+/// millisecond: forty bots' continent takes a quarter of one (its median),
+/// and the server fills a core of its own (at 50, 0.8 of one). Past this,
+/// an update's work no longer fits its share of a real second.
+pub const MOST_SPEED: f64 = 100.0;
 
 struct Clock {
     speed: f64,
@@ -170,7 +172,8 @@ mod tests {
         assert_eq!(parse(None), 1.0);
         assert_eq!(parse(Some("10")), 10.0);
         assert_eq!(parse(Some(" 2.5 ")), 2.5);
-        for bad in ["0.5", "0", "-3", "fast", "NaN", "inf", "51"] {
+        assert_eq!(parse(Some("100")), MOST_SPEED);
+        for bad in ["0.5", "0", "-3", "fast", "NaN", "inf", "101"] {
             assert_eq!(parse(Some(bad)), 1.0, "{bad}");
         }
     }
