@@ -220,6 +220,7 @@ Your answers:
   The whole 6-11 Dun Morogh guide: 34 of 35 non-hunters and 4 of 5 hunters through. Deaths are 424 against a budget
   of 175, almost all on earlier lines.
 - **peon 0.1.175 (`zone/darkshore`)**: 14-16 Darkshore 0 → **28 of 40** (non-druids 28 of 32: warrior 6, hunter 8, rogue 7, priest 7 of 8). Bar not met: druids 0 of 8 (the Moonglade hearth tied in passing to a skipped step lapses; general fix out as `fix/hearth-passing`), deaths 916 against 80. **My call:** merged as progress, not as a pass; grind to 12 at Auberdine, `Leave` the furbolg (985) and mushroom (947) chains and seven more deadly quests. 16-19 Darkshore started from its end with the 28.
+- **peon 0.1.176 (`track/pace`)**: where a bot's time goes, by guide (travel 16-35%, fight 21-32%, dead 3-18%, rest 6-16%, hold 1-14%). Two cuts: a dead bot releases after 2 s, not 30 (wvs counts the reclaim wait from the release, so every death lost 30 s); quest-reward and cooked food is eaten. Westfall bot time **-10% and -11%** in two judged pairs, 40/40 both, deaths within noise; Dun Morogh -6%. **My call:** release at 2 s (alternative: 0 s). Round 2 is out (casters' water, the reclaim delay, detours). Also: a seventh run slot on the build cores (14 runs were queued for 6 slots).
 - **Out since**: zone agents for:
   - 14-16 Darkshore (from Teldrassil's end);
   - 12-17 The Barrens (undead from Silverpine's end, orc/troll warriors from Durotar's);
