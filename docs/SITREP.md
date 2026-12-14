@@ -55,6 +55,75 @@ Your answers:
     - `sweep`: an offline finder over the 16 guides past the second.
   - Also a 1-6 baseline of the six areas on master.
 
+**Landed (2026-12-14)**
+- **The 1-6 baseline on master found a regression** (peon 0.1.144 + wvs 0.1.179; 40 bots, speed 50, 10800 s;
+  `runs23/integrator/base16-0144`).
+
+  | Area | Through, of 40 |
+  |---|---|
+  | Northshire, Coldridge, Deathknell | 40 |
+  | Camp Narache | 30 |
+  | Shadowglen | 3 |
+  | Valley of Trials | 0 |
+
+  Everyone was stuck at lock-43 quest chests (Cactus Apples, Thazz'ril's Pick, Webwood Eggs).
+- **peon 0.1.146 (`fix/regress`)**: two peon bugs, and the server is right for a real 1.12 client. Your wvs
+  `cf1e763a` (a locked chest opens only to its Opening, GMs included) stays. Before it, the GM bypass hid both bugs.
+  - Guided and hunt bots have no behaviours, so they never sent `CMSG_GAMEOBJECT_QUERY` and never knew a lock.
+  - Peon read the lock past 4 names where 1.12 has 5, so lock 43 came back as 11008.
+
+  Cactus Apple drill 0 → 40 of 40; Webwood Egg drill 0 → 40 of 40. 1-6 guides: Shadowglen 40/40 twice, Durotar
+  40/40 twice, Northshire, Coldridge and Deathknell 40; Camp Narache not yet rerun.
+
+  Decisions:
+  - **A bot with no behaviours queries game objects only**, not players or creatures, to keep the change small.
+    Creature ranks for guided bots are still unknown: on the board.
+  - **`LOCK_WAIT` 4 s**: the bot waits that long for a lock it hasn't been told, then uses the object by hand.
+- **peon 0.1.145 / wvs 0.1.180 (`perf/speed100`)**: the world's clock may go to 100 (was 50). The idle timeout is
+  asked as 120 x speed, clamped at 12000 (was 3600), so a client gets 2 real minutes at any speed; at 50 that is
+  6000 rather than 3600. wvs decision 132.
+  - **Decision: runs stay at speed 50, six slots of 1 server + 3 peon cores.** At 100 on such a slot, experience per
+    hour fell 6-8%, kills 13%, time through a guide rose 12-15%, and deaths past the first guide nearly doubled.
+  - 100 would want 2 + 6 cores a slot, which is the same machine throughput, only faster single runs; not taken.
+  - Agents' `fast` builds start 45% of ticks late on a 1+3 slot (release 6%), yet Northshire came out the same as
+    an unstarved 25x run, so agents keep running `fast` builds.
+- **peon 0.1.147 (`zone/dunmorogh`)**: 6-11 Dun Morogh from a played checkpoint at line 1317 to Elwynn, 40 bots,
+  28,800 s: 34/40 at the base; 38 and 37 of 40 in the good pair, every class at 75% or more; 36/40 in the last,
+  CPU-starved run, with hunters at 2 of 5. Three rules:
+  - 3619 grinds crag boars, not the packed troggs (deaths at the step 533 → 119);
+  - Woo Ping's Staves only for warlocks;
+  - warriors skip Woo Ping (3 of 10 could not pay).
+
+  General fix: **a quest put off is waited for at most an hour (`PUT_OFF_WAIT`), and given up when put off a second
+  time** (it held rogues and hunters forever). Alternative: an open-ended wait.
+
+  Not met: hunters in the last run, and steps 2993, 3117, 3586, 3610, 3619 and 4462 failing for 1-6 bots of a class.
+- **rustigator 42219c5 (`fix/caves`)**:
+  - A WMO's stair treads are no longer cut by the ledge filter's steepness count; they are restored only where they
+    join kept floor.
+  - A tile whose spiral stair then fails to mesh is meshed again without it (the Slaughtered Lamb's cellar).
+  - Darnassus's Cenarion Enclave druid trainers: 0 → 40 of 40 on the rebake.
+  - Whole map: creatures cut off, Azeroth 895 → 832, Kalimdor 1,418 → 1,403; of 6,200 paths none lost, 296 shorter,
+    103 longer (12 yd at most).
+
+  **Not live yet**: the pins and `data/nav` wait for `floors`' rustigator fix, so one combined rebake is A/B'd and
+  switched.
+- **Found, not navigation**:
+  - Fargodeep and Silver Stream mines: bots hold back at a spot 20 yd off a pack at their own height, which in a
+    mine is inside the rock (`danger::clear_of`, `detour`). `holdback` has it.
+  - Fel Rock and Starbreeze pass on master.
+  - Mulgore's forge is not navigation.
+- **Run hygiene**: three orphaned processes from abandoned checkpoint builds held two slots for about 2 h, and one
+  worker was aimed at a later run's server port. I stopped them. `slot-run` now owns its run's process group and
+  kills it when the run ends.
+- **Out since**:
+  - zone agents for the next guides: `elwynn-dg` (11-12 Elwynn, Dwarf/Gnome, from dunmorogh's end checkpoint) and
+    `lochmodan-hunter` (11-13 Loch Modan, Hunter);
+  - tracks: `floors` (interiors: the Wizard's Sanctum, the Ironforge wand shop, the Apothecarium, the Venture Co.
+    tower, Ratchet's ship), `ways` (the Westfall deathskip, the long ways over Dun Algaz, quest 982's sunken
+    lockboxes, the `guide ways` tool fault), `holdback`;
+  - the `sweep` finder reported (tables in `runs23/sweep/`).
+
 ## The written routes of every starting area, unattended (2026-12-10): calls for you
 Your goal: the bots follow RestedXP's 1-6 guide in all six starting areas (`--route restedxp`), party up at a
 named target, the swing bug and the idle stall fixed; then, from the afternoon, faster turnaround (an offline leg
