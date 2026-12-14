@@ -41,6 +41,9 @@ const GREAT_SEA_BIT: u16 = 894;
 const SENTINEL_HILL: (u32, f32, f32, f32) = (4, -10_546.9, 1197.24, 31.7263);
 /// Blackrock Mountain, over its lava and under its bridge.
 const BLACKROCK: (f32, f32, f32) = (-7580.0, -1140.0, 167.2);
+/// Apothecary Zinge's spot in the Undercity's Apothecarium, 21 yards under
+/// the canal's liquid grid where the game draws none of it.
+const ZINGE: (f32, f32, f32) = (1442.86, 392.127, -84.8985);
 /// Lord Kazzak, his whirl's eight cones, and the one straight ahead.
 const KAZZAK: u32 = 12_397;
 const WHIRLS: [u32; 8] = [24820, 24821, 24822, 24823, 24835, 24836, 24837, 24838];
@@ -223,6 +226,46 @@ async fn blackrock_mountains_lava_is_the_wmos_and_not_on_its_bridge_or_under_it(
         .await
         .unwrap();
     assert_eq!(nowhere, (true, None));
+}
+
+/// The Apothecarium is dry: the bake has the Undercity canal's whole
+/// liquid grid over it, the tiles the game draws none of too (z -64.3, 21
+/// yards over Apothecary Zinge's floor), but no WMO's liquid is there and
+/// no terrain's, so a player standing by Zinge holds no breath and doesn't
+/// drown. Forty bots standing there died every five minutes with nothing
+/// on them (mangos's `getLiquidStatus` has no liquid where the vmap's
+/// liquid tile isn't drawn).
+#[tokio::test]
+#[ignore = "extended"]
+async fn by_apothecary_zinge_under_the_canals_undrawn_liquid_a_player_doesnt_drown() {
+    let (Some(mut tiles), Some(mut nav)) = (
+        Terrain::open(TERRAIN.as_path(), 0),
+        Nav::open(BAKE.as_path(), "Azeroth"),
+    ) else {
+        return;
+    };
+    let at = v(ZINGE);
+    let phantom = nav.liquid_surface(at).expect("the bake's liquid over him");
+    assert!(phantom > at.z + 10.0, "{phantom}");
+    assert_eq!(nav.wmo_liquid(at), None, "the game's WMO liquid");
+    assert_eq!(tiles.liquid(at), None, "the tiles' liquid");
+    drop((tiles, nav));
+    let realm = realm(GameData::empty(), true);
+    let mut a = Client::connect(&realm, "A");
+    let g = a.enter("Zinge", Race::Human, Class::Warrior).await;
+    let map = realm.registry.online(g).expect("online").map();
+    let (surface, breath) = map
+        .query(move |m| {
+            put(m, g, at);
+            m.players.get_mut(&g).unwrap().misc.env_checked_at = None;
+            environment::update(m);
+            let liquid = environment::liquid_at(m, at);
+            (environment::surface_at(m, at, liquid), m.players[&g].misc.breath.is_some())
+        })
+        .await
+        .unwrap();
+    assert_eq!(surface, None, "no surface over him");
+    assert!(!breath, "his breath held");
 }
 
 /// Put `g` at `at`, in the grid's cell there.

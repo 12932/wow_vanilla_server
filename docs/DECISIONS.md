@@ -2908,4 +2908,19 @@ the answers, with mangos's functions, are in SITREP.md's **Answered**. The text 
      - Tests: `clock::tests::a_speed_is_a_number_of_one_to_the_most`; `config.example.toml` and
        `docs/CONFIG.md` say the new range (`config::tests::the_reference_matches_the_code`).
 
+133. **No liquid where the game has none** (2026-12-14; `fix/phantom-water`).
+     - Breath counts the navmesh's liquid surface (`environment::surface_at`) only where the game has liquid there:
+       a WMO's (`wmo_liquid`) or the terrain tile's. The bake rasterises a WMO's whole liquid grid, the tiles the
+       client doesn't draw (`flags & 0xf == 0xf`) too, so the Undercity's canal hung at z -64.3, 21 yards over the
+       Apothecarium's floor, and a player standing by Apothecary Zinge held their breath and drowned. mangos's
+       `getLiquidStatus` has no liquid where the vmap's tile isn't drawn.
+     - Where the game's liquid isn't known (a map without terrain tiles, or its tile still being read), the
+       navmesh's surface counts as before: a map run without `data/terrain` keeps its breath under water. The
+       alternative, telling a WMO's undrawn tiles from its polygons' flags (peon's rule, `nav/floors` f2f1954), needs
+       a navmesh query per check; the terrain's answer is already at hand.
+     - Measured, a spot drill at the Apothecarium (40 bots, speed 50, `--life`, peon 0.1.156, slot S1): Zinge's
+       Delivery 40 of 40 turned in either way; deaths by Zinge with nothing on them 14 on master, 0 with this.
+     - Tests: `tests_p11_entity_real::by_apothecary_zinge_under_the_canals_undrawn_liquid_a_player_doesnt_drown`
+       (it fails without the change: a surface at -64.27 over him).
+
 ## Left for later, and why
