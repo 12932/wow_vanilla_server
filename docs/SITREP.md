@@ -219,6 +219,7 @@ Your answers:
   and its spirit healer is the one nearest where it lands. `Via` rules keep the climb and Baradin Bay off packs.
   The whole 6-11 Dun Morogh guide: 34 of 35 non-hunters and 4 of 5 hunters through. Deaths are 424 against a budget
   of 175, almost all on earlier lines.
+- **peon 0.1.175 (`zone/darkshore`)**: 14-16 Darkshore 0 → **28 of 40** (non-druids 28 of 32: warrior 6, hunter 8, rogue 7, priest 7 of 8). Bar not met: druids 0 of 8 (the Moonglade hearth tied in passing to a skipped step lapses; general fix out as `fix/hearth-passing`), deaths 916 against 80. **My call:** merged as progress, not as a pass; grind to 12 at Auberdine, `Leave` the furbolg (985) and mushroom (947) chains and seven more deadly quests. 16-19 Darkshore started from its end with the 28.
 - **Out since**: zone agents for:
   - 14-16 Darkshore (from Teldrassil's end);
   - 12-17 The Barrens (undead from Silverpine's end, orc/troll warriors from Durotar's);
