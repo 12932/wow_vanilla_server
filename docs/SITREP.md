@@ -5,6 +5,56 @@ fix the kobold's reach; focus on performance and robustness; write down every de
 review the code. [STATE.md](STATE.md) describes where wvs stands now. [DECISIONS.md](DECISIONS.md) keeps every
 question and decision in full; this page is the index.
 
+## Every guide to its end, unattended (2026-12-14): calls for you
+Your goal: every race and class follows RestedXP's free era guides from 1 to their end (about 21 for the Alliance,
+22 for the Horde). Quest behaviours are built as the guides need them, along with levelling pace, turnaround and
+combat. Up to 16 agents at once, and be frugal with disk only. The plan is at
+`~/.claude/plans/serialized-finding-wave.md`.
+
+Your answers:
+- **Bar** for moving on a wave: 75% of each class through a guide, no step failing for over 10% of a class, and
+  deaths within budget. A final pass raises every guide to 90%.
+- **Level 23** is a later stretch.
+- **Speed** means pace and turnaround.
+- **Deletions**: anything under `~/other`.
+- wvs and rustigator: the same rules as before.
+
+**Set up (2026-12-14 morning)**
+- **Disk**: 286 → 336 GB free.
+  - Removed: the `peon-seed` and `peon-recipe` worktrees (their branches `seed` and `quest/guarded` stay in git),
+    `nav-5ff8092` (the bake before the doorstep fix), `rustigator/target`, and 27 GB of old run traces, server logs
+    and stats under `runs23`.
+  - Kept: summaries, triage, checkpoints, `accept109` whole, and the session docs. Guide data versions other than
+    12 and 13 are pruned.
+- **Tooling** is back on disk at `~/other/tools/`. Last session's copies lived on tmpfs and are gone. It holds:
+  - `bin/slot-run`, which holds a run while disk is under 120 GB free or `/tmp` is over 70% full;
+  - `bin/wt-new` and `bin/wt-drop` for worktrees;
+  - `bin/run-keep`, which copies a run's small files and gzipped trace to `runs23/` and frees its tmpfs;
+  - `bin/push`;
+  - `slots.conf`, `AGENT_RULES.md`, `DEFECTS.md` (the board, with the open items carried over) and `briefs/`.
+- **My calls**:
+  - **Worktrees share build artifacts by reflink**: `cp --reflink` of master's `target/debug` and `target/fast`,
+    because XFS here has reflink. sccache's install was refused by the permission check. A worktree's first build
+    is incremental and costs no disk until it diverges.
+  - **Live runs write to tmpfs** (`/tmp/peon-runs/<agent>`, 61 GB); only what `run-keep` copies reaches disk.
+  - **Run slots: six of 1 server + 3 peon cores**, on cores 0-23 (the L3 complexes 0-2); builds run on 24-31.
+    Last session had four slots of 2 + 3. This layout is provisional until `speed100` measures it.
+    Alternatives: five slots of 1 + 4 at speed 100, or the old four.
+- **Speed 100** needs code: `MOST_SPEED` is 50 in both clocks (`peon/src/clock.rs`, `wow_vanilla_server/src/clock.rs`).
+  The `speed100` agent is raising it and measuring 50 against 100 on paired runs. Runs stay at 50 until then.
+- **Guide data**: rebuilt on master 0.1.144, it is byte for byte `runs23/guide/12/guide.bin`. Every run uses that.
+- **Out at 11:25**:
+  - Zone agents, one per second guide: `elwynn`, `dunmorogh` (with its hunter guide), `teldrassil`, `durotar`,
+    `mulgore`, `tirisfal`.
+  - Tracks:
+    - `speed100`: the speed cap and the slot layout;
+    - `friendly`: the priests' Garments quests, the druids' `.cast 18960` to Moonglade, NPCs that walk long
+      rounds;
+    - `caves`: Fargodeep, Silver Stream, Fel Rock, Mulgore's forge, Starbreeze's houses, then the rest;
+    - `hunter`: hunter play under a guide;
+    - `sweep`: an offline finder over the 16 guides past the second.
+  - Also a 1-6 baseline of the six areas on master.
+
 ## The written routes of every starting area, unattended (2026-12-10): calls for you
 Your goal: the bots follow RestedXP's 1-6 guide in all six starting areas (`--route restedxp`), party up at a
 named target, the swing bug and the idle stall fixed; then, from the afternoon, faster turnaround (an offline leg
