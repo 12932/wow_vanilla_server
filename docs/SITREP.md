@@ -157,6 +157,20 @@ Your answers:
   The Redridge leg is left out (515 deaths to level-15 creatures), so 19-20 Redridge will walk there.
 - **Out**: zone agents for 12-14 Silverpine and 12-14 Loch Modan (Dwarf/Gnome), from the played end-states; the
   `survival` track.
+- **peon 0.1.157 (`kit/hunter`)**: a questing hunter answers what shoots it or its pet from 30 yd, not 10 (L20 deaths
+  56 → 8; 10-12 Durotar hunter deaths about 74 → 22); a pet is fed nothing a held quest needs (Blood Sausages 5/5
+  failed → 0/5). Petless hunters (levels 6-9) stand in melee: the hunter track is on it.
+- **peon 0.1.158 (`zone/elwynn`)**: 6-11 Elwynn **40 of 40, every class whole, twice** (the finisher bar). Deaths
+  343 and 469 (budget 200), and Goldtooth's 1699/1772 still fails 9-13 bots, so not the whole bar.
+- **peon 0.1.159 (`zone/durotar`)**: a key-locked chest is opened by using its key on it, as the client does (wvs
+  refuses it by hand; Benedict 40/40 → 2/40 failed); a quest offered only after one a rule leaves undone is left
+  out too. 6-10 Durotar on master: 36 and 35 of 40; every class at the bar but hunters (5/8, 4/8).
+- **wvs 0.1.182 (`fix/phantom-water`, decision 133)**: wvs drowned players in water only the navmesh has (the
+  Undercity canal's undrawn WMO tiles over the Apothecarium). Breath now counts the game's own liquid where it is
+  known. Zinge 14 deaths → 0. The extended suite has 30 failures on master that predate this: both bakes lack
+  instance and battleground navmeshes (on the board).
+- **Out since**: zone agents for 11-13 Loch Modan (human, from Elwynn's end, 40/40) and
+  10-12 Durotar (from Durotar's end, 36/40).
 
 ## The written routes of every starting area, unattended (2026-12-10): calls for you
 Your goal: the bots follow RestedXP's 1-6 guide in all six starting areas (`--route restedxp`), party up at a
