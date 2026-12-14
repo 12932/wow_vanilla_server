@@ -182,8 +182,17 @@ pub fn liquid_at(map: &mut Map, at: Vector3d) -> Option<Liquid> {
 }
 
 /// The surface over a point: the navmesh's liquid, of any kind; else that
-/// of the liquid there.
-fn surface_at(map: &mut Map, at: Vector3d, liquid: Option<Liquid>) -> Option<f32> {
+/// of the liquid there. Where the game has no liquid (no WMO's and none in
+/// the terrain's tile) there is none: the bake rasterises a WMO's whole
+/// liquid grid, the tiles it doesn't draw too, so the Undercity's canal
+/// hung 21 yards over the Apothecarium's floor and drowned whoever stood
+/// by Apothecary Zinge. Where the game's liquid isn't known (a map without
+/// terrain, its tile still being read) the navmesh's is taken as before.
+pub(crate) fn surface_at(map: &mut Map, at: Vector3d, liquid: Option<Liquid>) -> Option<f32> {
+    let known = map.terrain.as_ref().is_some_and(|t| !t.loading(at.x, at.y));
+    if liquid.is_none() && known {
+        return None;
+    }
     map.nav
         .as_mut()
         .and_then(|n| n.liquid_surface(at))
