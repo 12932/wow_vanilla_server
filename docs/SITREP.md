@@ -123,6 +123,14 @@ Your answers:
     tower, Ratchet's ship), `ways` (the Westfall deathskip, the long ways over Dun Algaz, quest 982's sunken
     lockboxes, the `guide ways` tool fault), `holdback`;
   - the `sweep` finder reported (tables in `runs23/sweep/`).
+- **peon 0.1.148 (`quest/friendly`)**:
+  - `.cast 18960` in a guide (Teleport: Moonglade) is taken through the hearth machine, so druids go to Moonglade
+    and back (10 of 10 in the drill); the Moonglade skips in Teldrassil's and Mulgore's rules are dropped.
+  - An NPC on a long round (7 of them, `quests/rounds.rs`) is looked for along the round, not at its spawn.
+- **Decision: every guided or spot run takes `--life`.** Without it a dead bot is revived where it lies after
+  30 s (`raid.revive_after`), which skips the spirit healer, the died-again rule and the guides' deathskips: 6-11
+  Elwynn got 17/40 through with 7,208 deaths. Runs without it (my 1-6 baselines above, the regress gates) are
+  not comparable with later runs; the bar is judged with `--life` only.
 
 ## The written routes of every starting area, unattended (2026-12-10): calls for you
 Your goal: the bots follow RestedXP's 1-6 guide in all six starting areas (`--route restedxp`), party up at a
