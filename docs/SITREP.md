@@ -187,8 +187,45 @@ Your answers:
   Wetlands deathskip still fails (0-1 of 5 fall); a `Rule::Via` up the guide's climb is being tried.
 - **peon 0.1.165 (`zone/silverpine`)**: an escort's step is held while its bot waits in line (Erland 19-24 → 1-3
   failed); `Reckless` fits turn-ins. 12-14 Silverpine 39 and 37 of 40, deaths 618-687 → 471-500 (budget 80).
-- **Out since**: zone agents for 14-16 Darkshore (from Teldrassil's end), 12-17 The Barrens (from Silverpine's
-  end; Durotar's and Mulgore's to follow) and 13-15 Westfall (from Loch Modan D/G's end).
+- **peon 0.1.166 (`zone/mulgore2`)**: 6-12 Mulgore 22-29 of 40. Tauren hunters (0-2 of 10) and warriors (6-7 of 10)
+  stay under the bar, waiting on the hunter track.
+- **peon 0.1.167 (`zone/lochmodan`)**: 11-13 Loch Modan for humans, **40 of 40**, deaths 122-146. `.collect` fixed;
+  items bought from vendors are kept.
+- **peon 0.1.168 (`zone/durotar2`)**: 10-12 Durotar **40 of 40**. New rule kind `Rule::Leave`: a quest not taken.
+  The flight master is found by height too (`MASTER_DZ`), and a road walk is resumed.
+- **peon 0.1.169 (`zone/westfall`)**: 13-15 Westfall for humans, **40 of 40**. Dwarves and gnomes 17 of 35: they had
+  never learned the Menethil flight path (fixed in 0.1.174).
+- **peon 0.1.170 (`quest/rounds`)**: 15 creatures with a single spawn on a patrol are hunted along it. Arra'chea
+  0 → 40 of 40.
+- **peon 0.1.171 (`fix/passing`)**: travel done in passing keeps the guide's order. A "have" step grinds its own
+  creatures. Westfall 452: 0 → 30 of 30.
+- **peon 0.1.172 (`perf/worker`)**: worker CPU had not risen between versions; the `fast` profile costs about 30%
+  more CPU and has twice the late ticks of release. So the agents' A/B pairs (a fast branch against a release
+  master) were skewed, and I am not re-judging them one by one.
+  - **My call:** agents now build their runs with a new profile, `judged`: thin LTO, codegen-units 16, not
+    incremental. It costs 1.92 cores with 8.6% of ticks late, against fast's 2.51 and 21%, and a one-file rebuild
+    takes 73 s. The alternative was your suggestion (lto off, codegen-units 16), which cost 2.21 cores for the same
+    build time.
+  - Also: values the tick reads are cached while unchanged, and a way that failed is not searched again for 10 s
+    (Loch Modan spikes of 200-900 ms each).
+- **peon 0.1.173 (`zone/tirisfal2`)**: 10-12 Tirisfal for the orc/troll classes that go there (rogue, priest, mage,
+  warlock: 18 bots). Last runs **18 of 18** both, deaths 17 and 40 against a budget of 36. Median time fell from
+  9.8-18.8k s to 3.5-4k s. One bot sometimes fails one step, which is over 10% of a 3-8 bot class.
+  - **My call:** `Leave` the deadliest quests (Agamand Mills 354/362, murlocs 368, spiders 369, 356), the level-10
+    class quests (the bots arrive at 9) and 427 (offered only after an undead-only quest). The alternative was to
+    keep them and wait for survival's fixes.
+- **peon 0.1.174 (`zone/dunmorogh2`)**: dwarves and gnomes now learn the Menethil flight path by the Wetlands
+  deathskip: **40 of 40**, hunters included. A fall with no waypoints starts where the climb before it left the bot,
+  and its spirit healer is the one nearest where it lands. `Via` rules keep the climb and Baradin Bay off packs.
+  The whole 6-11 Dun Morogh guide: 34 of 35 non-hunters and 4 of 5 hunters through. Deaths are 424 against a budget
+  of 175, almost all on earlier lines.
+- **Out since**: zone agents for:
+  - 14-16 Darkshore (from Teldrassil's end);
+  - 12-17 The Barrens (undead from Silverpine's end, orc/troll warriors from Durotar's);
+  - 12-14 Silverpine for the orc/troll classes from Tirisfal;
+  - the dwarf/gnome chain 11-12 Elwynn → 12-14 Loch Modan → 13-15 Westfall, from Dun Morogh's new end.
+
+  Tracks still working: survival, hunter.
 
 ## The written routes of every starting area, unattended (2026-12-10): calls for you
 Your goal: the bots follow RestedXP's 1-6 guide in all six starting areas (`--route restedxp`), party up at a
